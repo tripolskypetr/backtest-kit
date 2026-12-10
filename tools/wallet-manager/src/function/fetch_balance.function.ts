@@ -1,4 +1,5 @@
-import Binance from "node-binance-api";
+import { MainClient } from "binance";
+import { getPriceMap } from "../utils/getPriceMap";
 
 const SYMBOL_LIST = [
   "BTCUSDT",
@@ -16,21 +17,22 @@ const SYMBOL_LIST = [
   "PUMPUSDT",
 ];
 
-const balance = async (coinList: string[], binance: Binance) => {
-  const registry = await binance.balance();
+const balance = async (coinList: string[], binance: MainClient) => {
+  const { balances } = await binance.getAccountInformation();
   const result = {};
   for (const coinName of coinList) {
+    const item = balances.find(({ asset }) => asset === coinName);
     result[coinName] = 0;
-    result[coinName] += Number(registry[coinName]?.available) || 0;
-    result[coinName] += Number(registry[coinName]?.onOrder) || 0;
+    result[coinName] += Number(item?.free) || 0;
+    result[coinName] += Number(item?.locked) || 0;
   }
   return result;
 };
 
-export const FETCH_BALANCE_FN = async (binance: Binance) => {
+export const FETCH_BALANCE_FN = async (binance: MainClient) => {
   const coinList = SYMBOL_LIST.map((symbol) => symbol.split("USDT").join(""));
   const registry = await balance(coinList, binance);
-  const prices = await binance.prices();
+  const prices = await getPriceMap(binance);
   const result: Record<
     string,
     {
@@ -41,7 +43,7 @@ export const FETCH_BALANCE_FN = async (binance: Binance) => {
   for (const coinName of coinList) {
     const symbol = `${coinName}USDT`;
     const quantity = registry[coinName] || 0;
-    const price = prices[symbol] || 0;
+    const price = Number(prices[symbol]) || 0;
     result[coinName] = {
       quantity,
       usdt: quantity * price,

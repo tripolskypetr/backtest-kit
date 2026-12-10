@@ -4,7 +4,7 @@ import {
   resolveDocuments,
   sleep,
 } from "functools-kit";
-import Binance, { MyTrade } from "node-binance-api";
+import { MainClient, RawAccountTrade } from "binance";
 
 interface IParams {
   symbol: string;
@@ -27,13 +27,14 @@ async function* iterateFinished(
     symbol: string;
     limit: number;
   },
-  binance: Binance
+  binance: MainClient
 ) {
   const seen = new Set<number>();
   let limit = dto.limit;
-  for await (const orders of iterateDocuments<MyTrade>({
+  for await (const orders of iterateDocuments<RawAccountTrade>({
     async createRequest({ limit, offset }) {
-      const orders = await binance.trades(dto.symbol, {
+      const orders = await binance.getAccountTradeList({
+        symbol: dto.symbol,
         limit: limit + offset,
       });
       orders.sort(
@@ -62,7 +63,7 @@ async function* iterateFinished(
 
 export const FETCH_ORDERS_FN = async (
   { symbol, limit }: IParams,
-  binance: Binance
+  binance: MainClient
 ): Promise<IOrderData[]> => {
   const finished = await resolveDocuments(
     iterateFinished(
@@ -75,7 +76,7 @@ export const FETCH_ORDERS_FN = async (
   );
   const getOrderInfo = execpool(async (orderId: number) => {
     const [order] = await Promise.all([
-      binance.orderStatus(symbol, orderId),
+      binance.getOrder({ symbol, orderId }),
       sleep(100),
     ]);
     return order;
@@ -94,14 +95,14 @@ export const FETCH_ORDERS_FN = async (
         status: status as "FILLED" | "CANCELED" | "NEW",
         amount: origQty as string,
         executedQty: executedQty as string,
-        price: trade.price,
+        price: trade.price as string,
         time: new Date(trade.time).toISOString(),
         side: trade.isBuyer ? "BUY" : "SELL",
       };
     })
   );
 
-  const pending = await binance.openOrders(symbol);
+  const pending = await binance.getOpenOrders({ symbol });
 
   pending.sort(
     (a, b) => new Date(b.time).getTime() - new Date(a.time).getTime()
@@ -113,7 +114,7 @@ export const FETCH_ORDERS_FN = async (
     status: trade.status as "FILLED" | "CANCELED" | "NEW",
     amount: trade.origQty as string,
     executedQty: trade.executedQty as string,
-    price: trade.price,
+    price: trade.price as string,
     time: new Date(trade.time).toISOString(),
     side: trade.side,
   }));
