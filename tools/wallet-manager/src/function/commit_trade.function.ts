@@ -1,5 +1,5 @@
 import { memoize, sleep, str } from "functools-kit";
-import Binance, { OCOOrder } from "node-binance-api";
+import { MainClient, OrderListResponse } from "binance";
 import { roundTicks } from "../utils/roundTicks";
 import COMMIT_BUY_FN from "./commit_buy.function";
 import FETCH_BALANCE_FN from "./fetch_balance.function";
@@ -11,8 +11,8 @@ const TAKE_PROFIT_UPPER_PERCENT = 1.001;
 
 const getTransactionFee = memoize(
   ([symbol]) => `${symbol}`,
-  async (_: string, binance: Binance) => {
-    const { makerCommission, takerCommission } = await binance.account();
+  async (_: string, binance: MainClient) => {
+    const { makerCommission, takerCommission } = await binance.getAccountInformation();
     const maker = makerCommission / 100;
     const taker = takerCommission / 100;
     return { maker, taker };
@@ -21,10 +21,10 @@ const getTransactionFee = memoize(
 
 const getExchangeInfo = memoize(
   ([symbol, filterType]) => `${symbol}-${filterType}`,
-  async (symbol: string, filterType = "LOT_SIZE", binance: Binance) => {
-    const exchangeInfo = await binance.exchangeInfo();
+  async (symbol: string, filterType = "LOT_SIZE", binance: MainClient) => {
+    const exchangeInfo = await binance.getExchangeInfo();
     const lotSizes = Object.values(exchangeInfo.symbols)
-      .map(({ symbol, filters }) => [
+      .map(({ symbol, filters }): [string, any] => [
         symbol,
         filters.find((f: any) => f.filterType === filterType),
       ])
@@ -38,27 +38,27 @@ const getExchangeInfo = memoize(
   }
 );
 
-const getBalance = async (binance: Binance) => {
-  const account = await binance.account();
+const getBalance = async (binance: MainClient) => {
+  const account = await binance.getAccountInformation();
   const usdtBalance = account.balances.find(
     (balance) => balance.asset === "USDT"
   );
   if (!usdtBalance) {
     return 0;
   }
-  return parseFloat(usdtBalance.free);
+  return Number(usdtBalance.free);
 };
 
 const formatQuantity = async (
   symbol: string,
   quantity: number,
-  binance: Binance
+  binance: MainClient
 ) => {
   const { stepSize } = await getExchangeInfo(symbol, "LOT_SIZE", binance);
   return roundTicks(quantity, stepSize);
 };
 
-const formatPrice = async (symbol: string, price: number, binance: Binance) => {
+const formatPrice = async (symbol: string, price: number, binance: MainClient) => {
   const { tickSize } = await getExchangeInfo(symbol, "PRICE_FILTER", binance);
   return roundTicks(price, tickSize);
 };
@@ -70,11 +70,11 @@ const orderOco = async (
     takeProfitPrice: number;
     stopLossPrice: number;
   },
-  binance: Binance
+  binance: MainClient
 ) => {
   const params = {
     // below order (stop loss)
-    belowType: "STOP_LOSS_LIMIT",
+    belowType: "STOP_LOSS_LIMIT" as const,
     belowPrice: Number(
       await formatPrice(
         dto.symbol,
@@ -85,10 +85,10 @@ const orderOco = async (
     belowStopPrice: Number(
       await formatPrice(dto.symbol, dto.stopLossPrice, binance)
     ),
-    belowTimeInForce: "GTC",
+    belowTimeInForce: "GTC" as const,
 
     // above order (take profit)
-    aboveType: "TAKE_PROFIT_LIMIT",
+    aboveType: "TAKE_PROFIT_LIMIT" as const,
     aboveStopPrice: Number(
       await formatPrice(dto.symbol, dto.takeProfitPrice, binance)
     ),
@@ -99,14 +99,19 @@ const orderOco = async (
         binance
       )
     ),
-    aboveTimeInForce: "GTC",
+    aboveTimeInForce: "GTC" as const,
   };
 
   const qty = Number(await formatQuantity(dto.symbol, dto.quantity, binance));
 
   console.log("Sending OCO order...", { symbol: dto.symbol, params, qty });
 
-  return await binance.ocoOrder("SELL", dto.symbol, qty, params);
+  return await binance.submitNewOrderList({
+    symbol: dto.symbol,
+    side: "SELL",
+    quantity: qty,
+    ...params,
+  });
 };
 
 interface IParams {
@@ -119,9 +124,9 @@ interface IParams {
 
 export const COMMIT_TRADE_FN = async (
   { amountUSDT, averagePrice, takeProfitPrice, stopLossPrice, symbol }: IParams,
-  binance: Binance
+  binance: MainClient
 ) => {
-  const { length: hasOrders } = await binance.openOrders(symbol);
+  const { length: hasOrders } = await binance.getOpenOrders({ symbol });
   if (hasOrders) {
     return 0;
   }
@@ -175,7 +180,7 @@ export const COMMIT_TRADE_FN = async (
     orderQuantity = orderQuantity - minQty;
   }
 
-  let orderStatus: OCOOrder = null;
+  let orderStatus: OrderListResponse = null;
 
   if (
     !Number.isFinite(orderQuantity) ||
@@ -212,7 +217,7 @@ export const COMMIT_TRADE_FN = async (
     for (let i = 0; i !== 10; i++) {
       try {
         await sleep(1_000);
-        const orders = await binance.openOrders(symbol);
+        const orders = await binance.getOpenOrders({ symbol });
         const { length: hasOrders } = orders;
         if (!hasOrders) {
           error = new Error(

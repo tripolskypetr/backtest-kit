@@ -1,7 +1,7 @@
 import { log } from "pinolog";
 import { getMomentStamp, fromMomentStamp } from "get-moment-stamp";
 import FETCH_ORDERS_FN from "./fetch_orders.function";
-import Binance from "node-binance-api";
+import { MainClient } from "binance";
 import { roundTicks } from "../utils/roundTicks";
 import { memoize } from "functools-kit";
 
@@ -21,13 +21,15 @@ const getAvgPriceForDay = async (
     symbol: string;
     date: Date;
   },
-  binance: Binance
+  binance: MainClient
 ) => {
   // Convert date to timestamps (start and end of day)
   const startTime = new Date(dto.date).getTime();
   const endTime = startTime + 24 * 60 * 60 * 1000 - 1;
 
-  const klines = await binance.candles(dto.symbol, "1h", {
+  const klines = await binance.getKlines({
+    symbol: dto.symbol,
+    interval: "1h",
     startTime: startTime,
     endTime: endTime,
   });
@@ -37,8 +39,8 @@ const getAvgPriceForDay = async (
   let totalVolume = 0;
 
   klines.forEach((kline) => {
-    const closePrice = parseFloat(kline.close);
-    const volume = parseFloat(kline.volume);
+    const closePrice = Number(kline[4]);
+    const volume = Number(kline[5]);
     totalValue += closePrice * volume;
     totalVolume += volume;
   });
@@ -49,10 +51,10 @@ const getAvgPriceForDay = async (
 
 const getExchangeInfo = memoize(
   ([symbol, filterType]) => `${symbol}-${filterType}`,
-  async (symbol: string, filterType = "LOT_SIZE", binance: Binance) => {
-    const exchangeInfo = await binance.exchangeInfo();
+  async (symbol: string, filterType = "LOT_SIZE", binance: MainClient) => {
+    const exchangeInfo = await binance.getExchangeInfo();
     const lotSizes = Object.values(exchangeInfo.symbols)
-      .map(({ symbol, filters }) => [
+      .map(({ symbol, filters }): [string, any] => [
         symbol,
         filters.find((f: any) => f.filterType === filterType),
       ])
@@ -66,7 +68,7 @@ const getExchangeInfo = memoize(
   }
 );
 
-const formatPrice = async (symbol: string, price: number, binance: Binance) => {
+const formatPrice = async (symbol: string, price: number, binance: MainClient) => {
   const { tickSize } = await getExchangeInfo(symbol, "PRICE_FILTER", binance);
   return roundTicks(price, tickSize);
 };
@@ -74,7 +76,7 @@ const formatPrice = async (symbol: string, price: number, binance: Binance) => {
 const formatQuantity = async (
   symbol: string,
   quantity: number,
-  binance: Binance
+  binance: MainClient
 ) => {
   const { stepSize } = await getExchangeInfo(symbol, "LOT_SIZE", binance);
   return roundTicks(quantity, stepSize);
@@ -132,7 +134,7 @@ export const FETCH_PNL_FN = async (
     orders: OrderData;
     symbol: string;
   },
-  binance: Binance
+  binance: MainClient
 ): Promise<IDailyPnL[]> => {
   const filledOrders = dto.orders.filter((order) => order.status === "FILLED");
 

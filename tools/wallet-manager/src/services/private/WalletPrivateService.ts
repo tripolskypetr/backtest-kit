@@ -1,5 +1,5 @@
 import { singleshot, Source, ttl } from "functools-kit";
-import Binance from "node-binance-api";
+import { MainClient } from "binance";
 import { CC_BINANCE_API_KEY, CC_BINANCE_API_SECRET } from "../../config/params";
 import COMMIT_BUY_FN from "../../function/commit_buy.function";
 import { log } from "pinolog";
@@ -27,14 +27,16 @@ const getBinance = singleshot(async () => {
     getBinance.clear();
     throw new Error("Binance API SECRET is empty");
   }
-  const binance$ = new Binance().options({
-    family: 4,
-    APIKEY: CC_BINANCE_API_KEY,
-    APISECRET: CC_BINANCE_API_SECRET,
-    useServerTime: true,
-    recvWindow: 60000,
-  });
-  await binance$.useServerTime();
+  const binance$ = new MainClient(
+    {
+      api_key: CC_BINANCE_API_KEY,
+      api_secret: CC_BINANCE_API_SECRET,
+      disableTimeSync: false,
+      recvWindow: 60000,
+    },
+    { family: 4 }
+  );
+  await binance$.syncTime();
   Object.assign(globalThis, { binance$ });
   return binance$;
 });

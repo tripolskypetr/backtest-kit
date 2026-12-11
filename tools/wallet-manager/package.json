@@ -26,12 +26,12 @@
     "typescript": "^5.0.0"
   },
   "dependencies": {
+    "binance": "3.6.15",
     "di-kit": "1.1.1",
     "di-scoped": "1.0.21",
     "functools-kit": "5.0.0",
     "get-moment-stamp": "3.0.0",
     "lodash-es": "4.18.1",
-    "node-binance-api": "1.0.32",
     "pinolog": "1.1.1"
   }
 }
