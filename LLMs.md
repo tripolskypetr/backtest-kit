@@ -3396,6 +3396,33 @@ console.log(await toMarkdown(randomString(), plots, { position: "Position", clos
 
 Note `run(...)` accepts an optional `exchangeName` and `when` as 3rd/4th args for use **outside** a strategy context — the only way to drive Pine from a plain script. `toMarkdown(id, plots, schema)` renders the extracted columns as a markdown table.
 
+### 35.6 `demo/binance` - exchange schema on the `binance` package
+
+The same exchange contract as §35.3, built on the [`binance`](https://www.npmjs.com/package/binance) package's `MainClient`. Public spot endpoints only, so it runs without API keys:
+
+```typescript
+import { addExchangeSchema, Exchange, roundTicks } from "backtest-kit";
+import { singleshot } from "functools-kit";
+import { MainClient } from "binance";
+
+const client = new MainClient({ beautifyResponses: true });
+const getFilters = singleshot(async () => /* PRICE_FILTER tickSize + LOT_SIZE stepSize per symbol from client.getExchangeInfo() */);
+
+addExchangeSchema({
+  exchangeName: "binance-exchange",
+  getCandles: async (symbol, interval, since, limit) => /* client.getKlines({ symbol, interval, startTime: since.getTime(), limit }) */,
+  formatPrice: async (symbol, price) => roundTicks(price, (await getFilters()).get(symbol).tickSize),
+  formatQuantity: async (symbol, qty) => roundTicks(qty, (await getFilters()).get(symbol).stepSize),
+  getOrderBook: async (symbol, depth, from, to, backtest) => {
+    if (backtest) throw new Error("supply your own snapshot store for backtest order book");
+    return /* client.getOrderBook({ symbol, limit: depth }) → IOrderBookData */;
+  },
+  getAggregatedTrades: async (symbol, from, to) => /* client.getAggregateTrades(...) → IAggregatedTradeData[] */,
+});
+
+const candles = await Exchange.getCandles("BTCUSDT", "15m", 4, { exchangeName: "binance-exchange" });
+```
+
 ---
 
 ---
