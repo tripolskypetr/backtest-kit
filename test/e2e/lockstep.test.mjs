@@ -135,6 +135,12 @@ import { Subject, sleep } from "functools-kit";
  *              alone in the meantime: the first iteration starts after a macrotask and waits for
  *              every launched activity to have a cursor, so the slow symbol's scheduled reserve at
  *              01:46 is in before the fast symbol writes at 02:00
+ *   serial   - the same loop against an exchange that answers the first fetch of every symbol (the
+ *              before-start price, fetched before the cursor exists) one after the other: ten starts
+ *              register over 4 s, or one straggler registers after 3 s. A launched peer still fetching
+ *              is alive, so the join waits for its cursor however long that takes instead of a fixed
+ *              budget (a start that dies drops its activity and is not waited for): no give-up warning,
+ *              no symbol ticks 01:00 before every launched symbol ticked 00:00
  *   run      - contract: Backtest.run is not part of the join (Lookup does not list it) and joins the
  *              lockstep only once its run has started; next to backgrounds it must never hang or
  *              break anything, and from the moment it is in the clocks stay within a timeframe
@@ -2975,6 +2981,134 @@ test("LOCKSTEP: a symbol whose candle fetches wait on a macrotask joins before i
   const negativeRow = history.find((r) => r.balance.free < 0);
   if (negativeRow) return fail(`free went negative at ${describeRows([negativeRow])}`);
   pass(`slow peer joined in time: ${rejects.length} refusals, no overdraft, journal: ${describeRows(history.slice(0, 8))}`);
+  } finally {
+    setConfig({ CC_ENABLE_CANDLE_FETCH_MUTEX: true }, true);
+  }
+});
+
+// ── The Launcher loop against an exchange that answers the starts one after the other ──
+
+/**
+ * The before-start price of a symbol is fetched BEFORE its lockstep cursor exists. A real exchange
+ * answers that first request in its own time, and with ten symbols launched in a row the requests
+ * queue (the candle-fetch mutex, a rate-limited client): the last symbol registers seconds after the
+ * launch. The mock serializes the first fetch of every symbol with its own delay and answers every
+ * later fetch at once; the candle-fetch mutex is off so a tick's fetch never queues behind a peer's
+ * start by accident (the existing join test does the same).
+ */
+const JOIN_GIVE_UP_MESSAGE = "lockstep join: launched peers still have no cursor";
+
+const buildSerialCase = (name, firstFetchDelays) => {
+  const exchangeName = `lockstep-serial-exchange-${name}`;
+  const strategyName = `lockstep-serial-strategy-${name}`;
+  const frameName = `lockstep-serial-frame-${name}`;
+  const symbols = firstFetchDelays.map((_, i) => `SERIAL${i}USDT`);
+  const fetched = new Set();
+  let chain = Promise.resolve();
+  addExchangeSchema({
+    exchangeName,
+    getCandles: async (symbol, interval, since, limit) => {
+      if (interval !== "1m") throw new Error(`lockstep serial exchange: only 1m bars, got ${interval}`);
+      if (!fetched.has(symbol)) {
+        fetched.add(symbol);
+        chain = chain.then(() => sleep(firstFetchDelays[symbols.indexOf(symbol)]));
+        await chain;
+      }
+      const out = [];
+      let timestamp = Math.floor(since.getTime() / MIN_MS) * MIN_MS;
+      while (out.length < limit) {
+        out.push({ timestamp, open: 100, high: 100.5, low: 99.5, close: 100, volume: 1_000 });
+        timestamp += MIN_MS;
+      }
+      return out;
+    },
+    formatPrice: async (_s, p) => p.toFixed(8),
+    formatQuantity: async (_s, q) => q.toFixed(8),
+  });
+  addStrategySchema({ strategyName, interval: "1h", getSignal: async () => null });
+  addFrameSchema({ frameName, interval: "1h", startDate: new Date(FRAME_START), endDate: new Date(FRAME_END) });
+  return { schema: { exchangeName, strategyName, frameName }, symbols };
+};
+
+/** Launches the symbols in a row (the Launcher loop) and returns the idle ticks in arrival order, the join give-ups and the finished symbols */
+const runSerialCase = async ({ schema, symbols }) => {
+  const warnings = [];
+  const ticks = [];
+  const realWarn = console.warn;
+  console.warn = (message, payload) => {
+    if (String(message).includes(JOIN_GIVE_UP_MESSAGE)) warnings.push(payload);
+  };
+  const unPing = listenIdlePing((event) => {
+    if (event.strategyName !== schema.strategyName) return;
+    ticks.push({ symbol: event.symbol, kind: "tick", at: (event.when.getTime() - FRAME_START) / MIN_MS });
+  });
+  try {
+    const done = await runUntilDone(schema, symbols, ERROR_TIMEOUT_MS);
+    return { ticks, warnings, done };
+  } finally {
+    unPing();
+    console.warn = realWarn;
+  }
+};
+
+/**
+ * Fails on a join give-up, on a symbol that did not finish, or on the join contract: no symbol ticks
+ * past 00:00 before every launched symbol has ticked 00:00. Returns true on failure.
+ */
+const failedSerialJoin = ({ ticks, warnings, done }, symbols, fail) => {
+  const missing = symbols.filter((symbol) => !done.has(symbol));
+  if (missing.length) {
+    fail(`${missing.join(", ")} did not finish within ${ERROR_TIMEOUT_MS} ms`);
+    return true;
+  }
+  if (warnings.length) {
+    fail(`the join gave up on launched peers ${warnings.length} time(s): ${warnings.map((w) => `${w.symbol} after ${w.waitedMs} ms without ${w.peers.map((p) => p.replace("USDT", "")).join("/")}`).join("; ")}`);
+    return true;
+  }
+  const lastFirstTick = Math.max(...symbols.map((symbol) => ticks.findIndex((tick) => tick.symbol === symbol && tick.at === 0)));
+  if (lastFirstTick === -1) {
+    fail(`a symbol never ticked 00:00: ${describeOrder(ticks.slice(0, 20))}`);
+    return true;
+  }
+  const early = ticks.slice(0, lastFirstTick).filter((tick) => tick.at > 0);
+  if (early.length) {
+    fail(`${early.length} tick(s) past 00:00 ran before every launched symbol had ticked 00:00, the first ${early[0].symbol} at minute ${early[0].at}: ${describeOrder(ticks.slice(0, Math.min(lastFirstTick + 1, 14)))} …`);
+    return true;
+  }
+  // the first ticks are a tie on 00:00 like any other: the smaller key first, whatever order the joins
+  // left the symbols in (a slow start registers late and its join timer fires out of launch order)
+  const firstTicks = ticks.filter((tick) => tick.at === 0).map((tick) => tick.symbol);
+  const byKey = [...firstTicks].sort();
+  if (firstTicks.join() !== byKey.join()) {
+    fail(`the 00:00 ticks ran out of key order: ${describeOrder(ticks.filter((tick) => tick.at === 0))}`);
+    return true;
+  }
+  return false;
+};
+
+test("LOCKSTEP JOIN: ten symbols launched in a row, the exchange answers their first fetch one after the other (400 ms each): the join waits the 4 s for the last cursor instead of a fixed budget, no symbol ticks 01:00 before all ten ticked 00:00", async ({ pass, fail }) => {
+  setConfig({ CC_BACKTEST_LOCKSTEP: true, CC_ENABLE_CANDLE_FETCH_MUTEX: false }, true);
+  try {
+    // Phase 1: the Launcher loop; the k-th symbol registers its cursor about 400 * (k + 1) ms after the launch
+    const serial = buildSerialCase("ten", Array(10).fill(400));
+    const result = await runSerialCase(serial);
+    // Phase 2: a launched peer still fetching is alive: the join must wait for it, not start without it
+    if (failedSerialJoin(result, serial.symbols, fail)) return;
+    pass(`ten serialized starts joined before the first iteration: ${describeOrder(result.ticks.slice(0, 12))} …`);
+  } finally {
+    setConfig({ CC_ENABLE_CANDLE_FETCH_MUTEX: true }, true);
+  }
+});
+
+test("LOCKSTEP JOIN: one straggler whose first fetch takes 2.5 s: the two others wait for it; with a fixed budget they would replay the whole frame before its first tick", async ({ pass, fail }) => {
+  setConfig({ CC_BACKTEST_LOCKSTEP: true, CC_ENABLE_CANDLE_FETCH_MUTEX: false }, true);
+  try {
+    // Phase 1: SERIAL0 and SERIAL1 register within a second, SERIAL2 only after 3.3 s
+    const serial = buildSerialCase("straggler", [400, 400, 2500]);
+    const result = await runSerialCase(serial);
+    // Phase 2: nothing of SERIAL0 / SERIAL1 past 00:00 may land before SERIAL2's 00:00 tick
+    if (failedSerialJoin(result, serial.symbols, fail)) return;
+    pass(`the straggler joined first: ${describeOrder(result.ticks.slice(0, 6))} …`);
   } finally {
     setConfig({ CC_ENABLE_CANDLE_FETCH_MUTEX: true }, true);
   }

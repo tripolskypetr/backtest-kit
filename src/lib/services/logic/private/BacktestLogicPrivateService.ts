@@ -70,8 +70,8 @@ const LOCKSTEP_CURSORS = new Map<string, TLockstepCursor>();
 
 /** One macrotask between join rounds, the same beat as `Candle.spinLock` */
 const LOCKSTEP_JOIN_DELAY = 50;
-/** Join rounds before a backtest stops waiting for launched peers that still have no cursor */
-const LOCKSTEP_JOIN_ROUNDS = 20;
+/** Join rounds (30 s) after which a join still waiting for launched peers without a cursor says so, and again every such period; it keeps waiting */
+const LOCKSTEP_JOIN_REPORT_ROUNDS = 600;
 
 /**
  * Lets the peers launched in the same synchronous loop (`Launcher`, several
@@ -84,26 +84,36 @@ const LOCKSTEP_JOIN_ROUNDS = 20;
  * would then join from the past. The first iteration therefore starts after a
  * macrotask, and the wait repeats every LOCKSTEP_JOIN_DELAY while a launched
  * backtest activity has no cursor yet: the peers are blocked on I/O, which a
- * lock spin on microtasks would never let through. Bounded by
- * LOCKSTEP_JOIN_ROUNDS: a peer that never registers (a start that died before
- * `run`) is logged and no longer waited for.
+ * lock spin on microtasks would never let through. The wait has no budget: a
+ * launched peer whose start is still running (its before-start price fetched
+ * from a real exchange, queued behind the candle-fetch mutex with the fetches
+ * of its peers — ten symbols take seconds, a rate-limited exchange longer) is
+ * alive and is waited for however long it takes, as a slow strategy under the
+ * lock is; a fixed budget let the early symbols start without the late ones,
+ * and a straggler then joined a frame its peers had already replayed. A start
+ * that dies removes its activity (the `finally` of `Backtest` and the walker)
+ * and is no longer waited for. Every LOCKSTEP_JOIN_REPORT_ROUNDS a join still
+ * waiting says so (logger + console) with the peers it waits for, so a start
+ * hung forever is visible instead of a silent stall.
  */
 const JOIN_PEERS_FN = async (self: BacktestLogicPrivateService, symbol: string): Promise<void> => {
   const pending = () =>
     Lookup.listActivity()
       .filter((activity) => activity.backtest)
       .filter((activity) => !LOCKSTEP_CURSORS.has(CREATE_LOCKSTEP_KEY_FN(activity.symbol, { ...activity.context, frameName: activity.context.frameName ?? "" })));
-  for (let round = 0; round < LOCKSTEP_JOIN_ROUNDS; round++) {
+  for (let round = 1; ; round++) {
     await sleep(LOCKSTEP_JOIN_DELAY);
-    if (pending().length === 0) {
+    const stuck = pending();
+    if (stuck.length === 0) {
       return;
     }
+    if (round % LOCKSTEP_JOIN_REPORT_ROUNDS === 0) {
+      const message = "backtestLogicPrivateService lockstep join: launched peers still have no cursor, waiting for them";
+      const payload = { symbol, waitedMs: LOCKSTEP_JOIN_DELAY * round, peers: stuck.map((activity) => activity.symbol) };
+      self.loggerService.warn(message, payload);
+      console.warn(message, payload);
+    }
   }
-  const stuck = pending();
-  const message = "backtestLogicPrivateService lockstep join: launched peers still have no cursor, starting without them";
-  const payload = { symbol, waitedMs: LOCKSTEP_JOIN_DELAY * LOCKSTEP_JOIN_ROUNDS, peers: stuck.map((activity) => activity.symbol) };
-  self.loggerService.warn(message, payload);
-  console.warn(message, payload);
 };
 
 /** The finest timeframe step among the running backtests: the grid the hand-off inside a replay follows */
@@ -153,7 +163,10 @@ const QUEUED_OPEN_WAKE_FN = async (
  *   same timeframe are a tie broken by the lockstep key — the symbol first, as
  *   the journal orders the rows of one minute: the smaller key goes first, the
  *   larger one waits until the smaller has left the barrier (its clock is then
- *   on `at`), so the arrival order of the rows is the same on every run;
+ *   on `at`), so the arrival order of the rows is the same on every run; a
+ *   peer not yet inside its first iteration is about to tick its first
+ *   timeframe, so when that is `at` it is such a tie too, although its clock
+ *   is already on `at` (the cursor is born with it);
  * - for a `handoff` wait (a replay about to run the candle on the boundary
  *   `at`) a peer parked at the START of `at` does NOT count: its tick at `at`
  *   must land before this replay writes at `at` and beyond. A peer parked in
@@ -169,8 +182,9 @@ const QUEUED_OPEN_WAKE_FN = async (
  * set) is one lock turn, and giving up on it would let this caller write at
  * `at` before that peer's tick at `at`. A lagging peer that is still joining (sleeping on the
  * join timer, see JOIN_PEERS_FN) is not blocked, it only holds no lock: such a
- * round sleeps one join beat instead of giving up, bounded like the join
- * itself. Giving up is logged (loggerService.warn + console.warn) with the
+ * round sleeps one join beat instead of giving up, for as long as the peer
+ * joins — it waits for a launched start, which is alive or gone, never stuck
+ * (see JOIN_PEERS_FN). Giving up is logged (loggerService.warn + console.warn) with the
  * lagging peers: in a healthy run it never happens — every await of an
  * iteration, the yields included, sits under the lock — so a hit means a peer
  * is dying (its cursor goes away once its error handling is done) or has been
@@ -193,6 +207,15 @@ const WAIT_FOR_PEERS_FN = async (
   // a tie on `at` of the same kind: the smaller lockstep key goes first
   const winsTie = (peer: TLockstepCursor): boolean => keyOf(peer) > key;
   const caughtUp = (peer: TLockstepCursor): boolean => {
+    // a peer about to tick `at`: parked on its start barrier for `at`, or not yet inside its first
+    // iteration while `at` is its first timeframe (its clock is born on it). Checked before the clock
+    // shortcut: on the first timeframe the clock already equals `at` although the tick has not
+    // happened. Its tick is a tie with this caller's tick (the smaller key goes first, whatever order
+    // the joins left the peers in) and goes before this caller's replay writes at `at`.
+    const aboutToTick = (peer.parked !== null && peer.parked.kind === "start" && peer.parked.at === at) || (peer.turn === 0 && peer.clock === at);
+    if (aboutToTick) {
+      return kind === "start" && winsTie(peer);
+    }
     if (peer.clock >= at) {
       return true;
     }
@@ -205,17 +228,15 @@ const WAIT_FOR_PEERS_FN = async (
     if (peer.parked.at < at) {
       return false;
     }
-    if (kind === "start") {
-      return peer.parked.kind === "handoff" || winsTie(peer);
-    }
-    return peer.parked.kind === "handoff" && winsTie(peer);
+    // parked in its hand-off on `at`: everything before `at` is behind it; two replays on the same
+    // boundary are a tie broken by the key
+    return kind === "start" || winsTie(peer);
   };
   const lagging = () => Array.from(LOCKSTEP_CURSORS.values()).filter((peer) => peer !== cursor && !caughtUp(peer));
   const describe = (peer: TLockstepCursor) => `${peer.clock}/${peer.parked ? `${peer.parked.kind}@${peer.parked.at}` : "-"}/${peer.joining}/${peer.turn}`;
   const snapshot = () => lagging().map(describe).join(",");
   let before = snapshot();
   let spin = spinFirst;
-  let joinRounds = 0;
   while (spin || lagging().length > 0) {
     spin = false;
     await Lockstep.spinLock(LOCKSTEP_HANDOFF_SOURCE);
@@ -230,7 +251,7 @@ const WAIT_FOR_PEERS_FN = async (
     }
     const after = snapshot();
     if (lagging().length > 0 && after === before) {
-      if (lagging().some((peer) => peer.joining) && joinRounds++ < LOCKSTEP_JOIN_ROUNDS) {
+      if (lagging().some((peer) => peer.joining)) {
         await sleep(LOCKSTEP_JOIN_DELAY);
         continue;
       }
