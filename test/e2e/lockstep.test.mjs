@@ -140,7 +140,8 @@ import { Subject, sleep } from "functools-kit";
  *              register over 4 s, or one straggler registers after 3 s. A launched peer still fetching
  *              is alive, so the join waits for its cursor however long that takes instead of a fixed
  *              budget (a start that dies drops its activity and is not waited for): no give-up warning,
- *              no symbol ticks 01:00 before every launched symbol ticked 00:00
+ *              no symbol ticks 01:00 before every launched symbol ticked 00:00. A lone Backtest.background
+ *              outside the Launcher waits for nobody: its first tick follows its own start fetch
  *   run      - contract: Backtest.run is not part of the join (Lookup does not list it) and joins the
  *              lockstep only once its run has started; next to backgrounds it must never hang or
  *              break anything, and from the moment it is in the clocks stay within a timeframe
@@ -3030,7 +3031,10 @@ const buildSerialCase = (name, firstFetchDelays) => {
   return { schema: { exchangeName, strategyName, frameName }, symbols };
 };
 
-/** Launches the symbols in a row (the Launcher loop) and returns the idle ticks in arrival order, the join give-ups and the finished symbols */
+/**
+ * Launches the symbols in a row (the Launcher loop) and returns the idle ticks in arrival order (with the
+ * wall-clock `ms` of each), the wall-clock `launchedAt`, the join give-ups and the finished symbols
+ */
 const runSerialCase = async ({ schema, symbols }) => {
   const warnings = [];
   const ticks = [];
@@ -3040,11 +3044,12 @@ const runSerialCase = async ({ schema, symbols }) => {
   };
   const unPing = listenIdlePing((event) => {
     if (event.strategyName !== schema.strategyName) return;
-    ticks.push({ symbol: event.symbol, kind: "tick", at: (event.when.getTime() - FRAME_START) / MIN_MS });
+    ticks.push({ symbol: event.symbol, kind: "tick", at: (event.when.getTime() - FRAME_START) / MIN_MS, ms: Date.now() });
   });
   try {
+    const launchedAt = Date.now();
     const done = await runUntilDone(schema, symbols, ERROR_TIMEOUT_MS);
-    return { ticks, warnings, done };
+    return { ticks, warnings, done, launchedAt };
   } finally {
     unPing();
     console.warn = realWarn;
@@ -3112,6 +3117,35 @@ test("LOCKSTEP JOIN: one straggler whose first fetch takes 2.5 s: the two others
   } finally {
     setConfig({ CC_ENABLE_CANDLE_FETCH_MUTEX: true }, true);
   }
+});
+
+/** The start fetch of the lone symbol, and how long after it the first tick may land: a join beat, the tick's own fetch, a loaded machine */
+const LONE_FETCH_MS = 2_500;
+const LONE_TICK_SLACK_MS = 1_000;
+
+test("LOCKSTEP JOIN: a lone Backtest.background outside the Launcher waits for nobody: its first tick follows its own 2.5 s start fetch within a beat, every timeframe ticks, no warning", async ({ pass, fail }) => {
+  setConfig({ CC_BACKTEST_LOCKSTEP: true }, true);
+  // Phase 1: one symbol, its before-start price takes 2.5 s, no peer is ever launched (candle mutex at its default)
+  const serial = buildSerialCase("lone", [LONE_FETCH_MS]);
+  const [symbol] = serial.symbols;
+  const result = await runSerialCase(serial);
+  if (failedSerialJoin(result, serial.symbols, fail)) return;
+  // Phase 2: the join has nothing to wait for (the only activity owns the only cursor), so the first tick
+  // lands right after the start fetch and not after any budget
+  const first = result.ticks.find((tick) => tick.symbol === symbol);
+  const sinceLaunch = first.ms - result.launchedAt;
+  if (sinceLaunch < LONE_FETCH_MS) {
+    return fail(`the first tick came ${sinceLaunch} ms after the launch, before its ${LONE_FETCH_MS} ms start fetch could have finished`);
+  }
+  if (sinceLaunch > LONE_FETCH_MS + LONE_TICK_SLACK_MS) {
+    return fail(`the first tick came ${sinceLaunch - LONE_FETCH_MS} ms after the start fetch: the lone backtest waited on something`);
+  }
+  // Phase 3: the whole frame ticks
+  const ticks = result.ticks.filter((tick) => tick.symbol === symbol);
+  if (ticks.length < FRAME_HOURS) {
+    return fail(`expected ${FRAME_HOURS} ticks of ${symbol}, got ${ticks.length}: ${describeOrder(ticks)}`);
+  }
+  pass(`lone background: first tick ${sinceLaunch} ms after launch (start fetch ${LONE_FETCH_MS} ms), ${ticks.length} ticks, no join wait`);
 });
 
 // ── Backtest.run next to backgrounds ─────────────────────────────────────────
