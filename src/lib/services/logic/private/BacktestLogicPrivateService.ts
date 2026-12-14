@@ -46,8 +46,12 @@ const CREATE_LOCKSTEP_KEY_FN = (symbol: string, context: { strategyName: string;
  * resumed on) and, while it waits for its peers, where and why it is parked:
  * `start` before running the iteration at `at` (its tick at `at` has NOT
  * happened yet), `handoff` on the last candle before the boundary `at`
- * (everything before `at` HAS happened). Updated by `run()`, read by the
- * waits of every running backtest.
+ * (everything before `at` HAS happened). `turn` counts the lock turns the
+ * run has taken: a turn that leaves `clock` and `parked` as they were (the
+ * first iteration, run at the clock the cursor was created with; the re-tick
+ * of a close minute that sits on the entry grid) is progress all the same,
+ * and the counter is what makes it visible to the waits. Updated by `run()`,
+ * read by the waits of every running backtest.
  */
 type TLockstepCursor = {
   locked: boolean;
@@ -57,6 +61,8 @@ type TLockstepCursor = {
   parked: { at: number; kind: "start" | "handoff" } | null;
   /** Still inside the join wait (sleeping on a timer, not on the lock): peers wait for it by the same timer */
   joining: boolean;
+  /** Lock turns taken by the run: bumped on every acquire of the lockstep lock in `run()` */
+  turn: number;
 };
 
 /** Lockstep cursor of every backtest currently inside `run()`, by symbol and context (process-wide, like the lock itself) */
@@ -156,7 +162,12 @@ const QUEUED_OPEN_WAKE_FN = async (
  * One spin gives every peer one iteration and a peer may lag several
  * iterations behind, so the spin repeats; it stops early when a round moved
  * no lagging peer (a peer blocked outside the orchestrator), rather than
- * spinning forever. A lagging peer that is still joining (sleeping on the
+ * spinning forever. A peer has moved when its clock, its parking or its turn
+ * count changed: a turn that leaves the clock and the parking as they were
+ * (the first iteration, the re-tick of a stop_loss / time_expired close dated
+ * on an entry step, which runs at the clock the hand-off on that step already
+ * set) is one lock turn, and giving up on it would let this caller write at
+ * `at` before that peer's tick at `at`. A lagging peer that is still joining (sleeping on the
  * join timer, see JOIN_PEERS_FN) is not blocked, it only holds no lock: such a
  * round sleeps one join beat instead of giving up, bounded like the join
  * itself. Giving up is logged (loggerService.warn + console.warn) with the
@@ -200,7 +211,7 @@ const WAIT_FOR_PEERS_FN = async (
     return peer.parked.kind === "handoff" && winsTie(peer);
   };
   const lagging = () => Array.from(LOCKSTEP_CURSORS.values()).filter((peer) => peer !== cursor && !caughtUp(peer));
-  const describe = (peer: TLockstepCursor) => `${peer.clock}/${peer.parked ? `${peer.parked.kind}@${peer.parked.at}` : "-"}/${peer.joining}`;
+  const describe = (peer: TLockstepCursor) => `${peer.clock}/${peer.parked ? `${peer.parked.kind}@${peer.parked.at}` : "-"}/${peer.joining}/${peer.turn}`;
   const snapshot = () => lagging().map(describe).join(",");
   let before = snapshot();
   let spin = spinFirst;
@@ -234,6 +245,7 @@ const WAIT_FOR_PEERS_FN = async (
             clock: new Date(peer.clock).toISOString(),
             parked: peer.parked ? `${peer.parked.kind}@${new Date(peer.parked.at).toISOString()}` : null,
             joining: peer.joining,
+            turn: peer.turn,
           })),
         };
         self.loggerService.warn(message, payload);
@@ -1071,7 +1083,7 @@ export class BacktestLogicPrivateService {
     // Lockstep cursor of this run: the ping hand-off (see handoff) reads it while a replay runs
     const stepMs = totalFrames > 1 ? timeframes[1].getTime() - timeframes[0].getTime() : 60_000;
     const lockstepKey = CREATE_LOCKSTEP_KEY_FN(symbol, this.methodContextService.context);
-    const cursor: TLockstepCursor = { locked: false, nextBoundary: 0, stepMs, clock: timeframes[0].getTime(), parked: null, joining: true };
+    const cursor: TLockstepCursor = { locked: false, nextBoundary: 0, stepMs, clock: timeframes[0].getTime(), parked: null, joining: true, turn: 0 };
     LOCKSTEP_CURSORS.set(lockstepKey, cursor);
     if (GLOBAL_CONFIG.CC_BACKTEST_LOCKSTEP) {
       await JOIN_PEERS_FN(this, symbol);
@@ -1096,6 +1108,8 @@ export class BacktestLogicPrivateService {
         // timeframe boundary.
         await Lockstep.acquireLock(LOCKSTEP_SOURCE);
         cursor.locked = true;
+        // a lock turn: progress for the waits even when this iteration leaves clock and parking as they were
+        cursor.turn += 1;
         try {
           const timeframeStartTime = performance.now();
           // an open command queued for this idle strategy (stamped with the time meta's minute
@@ -1257,6 +1271,7 @@ export class BacktestLogicPrivateService {
       if (i >= timeframes.length && lastAction !== null && lastAction !== "idle" && lastAction !== "closed" && lastAction !== "cancelled") {
         // The frame-end close commits and emits like any other iteration: under the lock
         await Lockstep.acquireLock(LOCKSTEP_SOURCE);
+        cursor.turn += 1;
         // a user activation still queued at the frame end opens there and expires with the
         // frame: its opened tick is forwarded and yielded before the close, as in a replay
         const frameEndContext = {

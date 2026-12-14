@@ -141,6 +141,11 @@ import { Subject, sleep } from "functools-kit";
  *   stop     - contract: a backtest stopped mid-replay (dispose of Backtest.background, Backtest.stop)
  *              finishes its position, reports done and leaves the lock; its peers and a probe finish.
  *              CC_BACKTEST_LOCKSTEP itself is read at launch and never changes while backtests run
+ *   turns    - contract: a peer that takes a lock turn has made progress even when the turn leaves its
+ *              clock and its parking as they were: the first iteration (run at the clock the cursor was
+ *              created with), the re-tick of a stop_loss / time_expired close dated on an entry step.
+ *              The waits never give up on such a peer: no "gave up" warning, the ticks on the next
+ *              boundary keep the key order and the replayed candle on it lands after them
  */
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
@@ -2457,6 +2462,171 @@ test("LOCKSTEP WAIT_FOR_PEERS: the hand-off wait makes a replay stop at every ho
     if (early.length) return fail(`the idle peer ticked at ${early.map((e) => e.at).join(",")} before the replay reached ${boundary}`);
   }
   pass(`replay of ${HOLD} minutes handed off at ${Array.from({ length: HOLD / 60 - 1 }, (_, i) => (i + 1) * 60).join("/")}: ${describeOrder(order.filter((e) => e.kind === "tick" || e.at % 60 === 0 || e.at % 60 === 59))}`);
+});
+
+// ── Every lock turn is progress: the first iteration and the re-tick of a close dated on an entry step ──
+
+/**
+ * Flat 1m candles at 100, hourly ticks. GRID_STOP_SYMBOL opens a market long on 00:00 with the stop
+ * at 85; the only candle below it is the one at `dipMinute`, so the stop fires on that candle and the
+ * close is dated at its end (dipMinute + 1): 119 puts the close ON the 02:00 entry step, 120 one
+ * minute past it. GRID_PEER_SYMBOL never opens anything; its key sorts AFTER the stopped symbol's,
+ * so on a tie the stopped symbol ticks first. GRID_REPLAY_SYMBOL holds a long that nothing closes
+ * early; its key sorts BEFORE both others and the hold expires on the 10:00 entry step.
+ */
+const GRID_STOP_SYMBOL = "STOPUSDT";
+const GRID_PEER_SYMBOL = "ZPEERUSDT";
+const GRID_REPLAY_SYMBOL = "AREPLAYUSDT";
+const GRID_HOLD_MINUTES = 10 * 60;
+const GIVE_UP_MESSAGE = "lockstep gave up waiting for peers that make no progress";
+
+const buildGridCloseCase = (name, { dipMinute }) => {
+  const exchangeName = `lockstep-grid-exchange-${name}`;
+  const strategyName = `lockstep-grid-strategy-${name}`;
+  const frameName = `lockstep-grid-frame-${name}`;
+  addExchangeSchema({
+    exchangeName,
+    getCandles: async (symbol, interval, since, limit) => {
+      if (interval !== "1m") throw new Error(`lockstep grid exchange: only 1m bars, got ${interval}`);
+      const out = [];
+      let timestamp = Math.floor(since.getTime() / MIN_MS) * MIN_MS;
+      while (out.length < limit) {
+        const dip = symbol === GRID_STOP_SYMBOL && timestamp === FRAME_START + dipMinute * MIN_MS;
+        out.push({ timestamp, open: 100, high: 100.5, low: dip ? 84 : 99.5, close: 100, volume: 1_000 });
+        timestamp += MIN_MS;
+      }
+      return out;
+    },
+    formatPrice: async (_s, p) => p.toFixed(8),
+    formatQuantity: async (_s, q) => q.toFixed(8),
+  });
+  addStrategySchema({
+    strategyName,
+    interval: "1h",
+    getSignal: async (symbol, when) => {
+      if (when.getTime() !== FRAME_START) return null;
+      if (symbol === GRID_STOP_SYMBOL) {
+        return { position: "long", priceStopLoss: 85, priceTakeProfit: 119, cost: 1000, minuteEstimatedTime: GRID_HOLD_MINUTES };
+      }
+      if (symbol === GRID_REPLAY_SYMBOL) {
+        return { position: "long", priceStopLoss: 50, priceTakeProfit: 119, cost: 1000, minuteEstimatedTime: GRID_HOLD_MINUTES };
+      }
+      return null;
+    },
+  });
+  addFrameSchema({ frameName, interval: "1h", startDate: new Date(FRAME_START), endDate: new Date(FRAME_END) });
+  return { exchangeName, strategyName, frameName };
+};
+
+/** The event order of the case (recordWaitOrder), its closes as minutes from FRAME_START, and every "gave up" the lockstep printed */
+const runGridCloseCase = async (schema, symbols) => {
+  const warnings = [];
+  const closes = [];
+  const realWarn = console.warn;
+  console.warn = (message, payload) => {
+    if (String(message).includes(GIVE_UP_MESSAGE)) warnings.push(payload);
+  };
+  const unSignal = listenSignalBacktest((event) => {
+    if (event.strategyName !== schema.strategyName || event.action !== "closed") return;
+    closes.push({ symbol: event.symbol, closeReason: event.closeReason, at: (event.closeTimestamp - FRAME_START) / MIN_MS });
+  });
+  try {
+    const order = await recordWaitOrder(symbols.map((symbol) => ({ symbol, schema })));
+    return { order, closes, warnings };
+  } finally {
+    unSignal();
+    console.warn = realWarn;
+  }
+};
+
+const describeGiveUps = (warnings) =>
+  warnings.map((w) => `${w.backtest.split(":")[0]} ${w.kind}@${w.at.slice(11, 16)} lagging ${w.lagging.map((l) => `${l.backtest.split(":")[0]}(${l.clock.slice(11, 16)}/${l.parked ? l.parked.replace(/@.*T(\d\d:\d\d).*/, "@$1") : "-"})`).join(",")}`).join("; ");
+
+/**
+ * Fails when, on an hour boundary, the ticks ran out of key order (the smaller lockstep key goes first
+ * on a tie) or a replayed candle on the boundary landed before a tick on it (the hand-off wait lets
+ * the peers' ticks on the boundary in first). The re-tick of a close minute is a second visit of the
+ * boundary by that symbol and comes after both, so it is left out of the checks. Returns true on failure.
+ */
+const failedGridOrder = (order, closes, fail) => {
+  const closedAt = (symbol, at) => closes.some((close) => close.symbol === symbol && close.at === at);
+  for (let boundary = 60; boundary < FRAME_HOURS * 60; boundary += 60) {
+    const ticks = order.filter((e) => e.kind === "tick" && e.at === boundary && !closedAt(e.symbol, boundary));
+    for (let i = 1; i < ticks.length; i++) {
+      if (ticks[i].symbol < ticks[i - 1].symbol) {
+        fail(`ticks at minute ${boundary} ran out of key order: ${describeOrder(order.filter((e) => e.at === boundary))}`);
+        return true;
+      }
+    }
+    const candleIndex = order.findIndex((e) => e.kind === "candle" && e.at === boundary);
+    if (candleIndex === -1) continue;
+    const lateTick = ticks.find((tick) => order.indexOf(tick) > candleIndex);
+    if (lateTick) {
+      fail(`the replayed candle at minute ${boundary} landed before the tick of ${lateTick.symbol} on it: ${describeOrder(order.filter((e) => e.at === boundary))}`);
+      return true;
+    }
+  }
+  return false;
+};
+
+test("LOCKSTEP WAIT_FOR_PEERS: a stop_loss dated exactly on an entry step re-ticks that step without moving the cursor; the peer waiting on the next step must not give up on it", async ({ pass, fail }) => {
+  setConfig({ CC_BACKTEST_LOCKSTEP: true }, true);
+  // Phase 1: the dip on minute 119 closes the position at minute 120, the 02:00 entry step
+  const schema = buildGridCloseCase("stop-on-step", { dipMinute: 119 });
+  const { order, closes, warnings } = await runGridCloseCase(schema, [GRID_STOP_SYMBOL, GRID_PEER_SYMBOL]);
+  const stop = closes.find((close) => close.symbol === GRID_STOP_SYMBOL);
+  if (!stop || stop.closeReason !== "stop_loss" || stop.at !== 120) {
+    return fail(`expected ${GRID_STOP_SYMBOL} closed by stop_loss at minute 120, got ${JSON.stringify(closes)}`);
+  }
+  // Phase 2: the orchestrator re-ticks 02:00 for the closed symbol with its clock already on 02:00 and
+  // nothing to park on; that turn is progress, the peer parked on 03:00 must keep waiting for it
+  if (warnings.length) {
+    return fail(`the lockstep gave up ${warnings.length} time(s): ${describeGiveUps(warnings)}`);
+  }
+  // Phase 3: on 03:00 the stopped symbol (smaller key) ticks before the peer
+  if (failedGridOrder(order, closes, fail)) return;
+  pass(`stop_loss on the 02:00 step, no give-up, ticks in order: ${describeOrder(order.filter((e) => e.kind === "tick" && e.at >= 120 && e.at <= 240))}`);
+});
+
+test("LOCKSTEP WAIT_FOR_PEERS: the same stop one minute past the entry step re-ticks the close minute with a new clock: no give-up, same order (control)", async ({ pass, fail }) => {
+  setConfig({ CC_BACKTEST_LOCKSTEP: true }, true);
+  // Phase 1: the dip on minute 120 closes the position at minute 121, off the entry grid
+  const schema = buildGridCloseCase("stop-off-step", { dipMinute: 120 });
+  const { order, closes, warnings } = await runGridCloseCase(schema, [GRID_STOP_SYMBOL, GRID_PEER_SYMBOL]);
+  const stop = closes.find((close) => close.symbol === GRID_STOP_SYMBOL);
+  if (!stop || stop.closeReason !== "stop_loss" || stop.at !== 121) {
+    return fail(`expected ${GRID_STOP_SYMBOL} closed by stop_loss at minute 121, got ${JSON.stringify(closes)}`);
+  }
+  // Phase 2: the re-tick of 02:01 moves the clock, so the waiting peer sees it as progress
+  if (warnings.length) {
+    return fail(`the lockstep gave up ${warnings.length} time(s): ${describeGiveUps(warnings)}`);
+  }
+  if (failedGridOrder(order, closes, fail)) return;
+  pass(`stop_loss at 02:01, no give-up, ticks in order: ${describeOrder(order.filter((e) => e.kind === "tick" && e.at >= 120 && e.at <= 240))}`);
+});
+
+test("LOCKSTEP WAIT_FOR_PEERS: the first iteration, an on-step stop_loss and an on-step time_expired are lock turns that leave the cursor as it was; three symbols never give up on each other and every boundary keeps its order", async ({ pass, fail }) => {
+  setConfig({ CC_BACKTEST_LOCKSTEP: true }, true);
+  // Phase 1: AREPLAY holds 10 hours (expires on the 10:00 step), STOP is stopped out on the 02:00 step, ZPEER only ticks
+  const schema = buildGridCloseCase("three-on-step", { dipMinute: 119 });
+  const symbols = [GRID_REPLAY_SYMBOL, GRID_STOP_SYMBOL, GRID_PEER_SYMBOL];
+  const { order, closes, warnings } = await runGridCloseCase(schema, symbols);
+  const stop = closes.find((close) => close.symbol === GRID_STOP_SYMBOL);
+  const expired = closes.find((close) => close.symbol === GRID_REPLAY_SYMBOL);
+  if (!stop || stop.closeReason !== "stop_loss" || stop.at !== 120) {
+    return fail(`expected ${GRID_STOP_SYMBOL} closed by stop_loss at minute 120, got ${JSON.stringify(closes)}`);
+  }
+  if (!expired || expired.closeReason !== "time_expired" || expired.at !== GRID_HOLD_MINUTES) {
+    return fail(`expected ${GRID_REPLAY_SYMBOL} closed by time_expired at minute ${GRID_HOLD_MINUTES}, got ${JSON.stringify(closes)}`);
+  }
+  // Phase 2: every symbol's first iteration runs at the clock its cursor was created with (00:00), the
+  // stopped symbol re-ticks 02:00, the expired one re-ticks 10:00: none of them moves clock or parking
+  if (warnings.length) {
+    return fail(`the lockstep gave up ${warnings.length} time(s): ${describeGiveUps(warnings)}`);
+  }
+  // Phase 3: on every boundary the ticks keep the key order and the replayed candle lands after them
+  if (failedGridOrder(order, closes, fail)) return;
+  pass(`three symbols, no give-up; 01:00 / 03:00 / 11:00: ${describeOrder(order.filter((e) => [60, 180, 660].includes(e.at)))}`);
 });
 
 // ── A forced event inside a watch span hands off before it writes ────────────
