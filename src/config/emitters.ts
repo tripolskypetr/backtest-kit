@@ -123,10 +123,22 @@ export const errorEmitter = new Subject<Error>();
 export const exitEmitter = new Subject<Error>();
 
 /**
- * Shutdown emitter for graceful shutdown events.
- * Emits when a shutdown signal is received (e.g., SIGINT) to allow components to perform cleanup before process exit.
+ * Shutdown emitter: the end of the process's runs.
+ * Emits once, from `shutdown()`, when every started run (Backtest / Live / Walker background) has
+ * settled — a finished backtest launch, a graceful stop after SIGINT — so that components close what
+ * they hold (file streams in the core, database connections in the satellite packages) and the event
+ * loop can drain: Node then exits on its own, without `process.exit`. Public access: `listenShutdown`.
  */
 export const shutdownEmitter = new Subject<void>();
+
+/**
+ * Settled emitter for background tasks.
+ * Emits (no payload) when a `Backtest.background`, `Live.background` or `Walker.background` task has
+ * settled, fulfilled or rejected, AFTER its done event: from this moment `list()` reports the instance
+ * as `fulfilled` / `rejected`. The done event itself is sent from inside the task, while the status is
+ * still `pending`, so it cannot tell `shutdown()` that a run is over; this one can. Internal.
+ */
+export const backgroundSettledSubject = new Subject<void>();
 
 /**
  * Done emitter for live background execution completion.

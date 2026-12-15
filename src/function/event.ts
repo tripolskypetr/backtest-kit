@@ -1,5 +1,5 @@
 import backtest from "../lib";
-import { signalEmitter, signalLiveEmitter, signalBacktestEmitter, errorEmitter, exitEmitter, doneLiveSubject, doneBacktestSubject, doneWalkerSubject, progressBacktestEmitter, progressWalkerEmitter, performanceEmitter, walkerEmitter, walkerCompleteSubject, validationSubject, partialProfitSubject, partialLossSubject, breakevenSubject, riskSubject, schedulePingSubject, scheduleEventSubject, signalEventSubject, activePingSubject, idlePingSubject, strategyCommitSubject, syncSubject, syncPendingSubject, orderFillSubject, orderRejectSubject, orderContinueSubject, orderStopSubject, highestProfitSubject, maxDrawdownSubject, budgetSubject, pauseSubject, signalNotifySubject, beforeStartSubject, afterEndSubject } from "../config/emitters";
+import { signalEmitter, signalLiveEmitter, signalBacktestEmitter, errorEmitter, exitEmitter, shutdownEmitter, doneLiveSubject, doneBacktestSubject, doneWalkerSubject, progressBacktestEmitter, progressWalkerEmitter, performanceEmitter, walkerEmitter, walkerCompleteSubject, validationSubject, partialProfitSubject, partialLossSubject, breakevenSubject, riskSubject, schedulePingSubject, scheduleEventSubject, signalEventSubject, activePingSubject, idlePingSubject, strategyCommitSubject, syncSubject, syncPendingSubject, orderFillSubject, orderRejectSubject, orderContinueSubject, orderStopSubject, highestProfitSubject, maxDrawdownSubject, budgetSubject, pauseSubject, signalNotifySubject, beforeStartSubject, afterEndSubject } from "../config/emitters";
 import { IStrategyTickResult } from "../interfaces/Strategy.interface";
 import { DoneContract } from "../contract/Done.contract";
 import { ProgressBacktestContract } from "../contract/ProgressBacktest.contract";
@@ -42,6 +42,8 @@ const LISTEN_SIGNAL_BACKTEST_METHOD_NAME = "event.listenSignalBacktest";
 const LISTEN_SIGNAL_BACKTEST_ONCE_METHOD_NAME = "event.listenSignalBacktestOnce";
 const LISTEN_ERROR_METHOD_NAME = "event.listenError";
 const LISTEN_EXIT_METHOD_NAME = "event.listenExit";
+const LISTEN_SHUTDOWN_METHOD_NAME = "event.listenShutdown";
+const LISTEN_SHUTDOWN_ONCE_METHOD_NAME = "event.listenShutdownOnce";
 const LISTEN_DONE_LIVE_METHOD_NAME = "event.listenDoneLive";
 const LISTEN_DONE_LIVE_ONCE_METHOD_NAME = "event.listenDoneLiveOnce";
 const LISTEN_DONE_BACKTEST_METHOD_NAME = "event.listenDoneBacktest";
@@ -459,6 +461,58 @@ export function listenExit(fn: (error: Error) => void) {
       console.warn(message, payload);
     }
   }));
+}
+
+/**
+ * Subscribes to the shutdown event: the end of the process's runs (see `shutdown()`). Fires once,
+ * when every started run has settled, so the listener closes what it holds — a database client, a
+ * server, a timer — and the event loop can drain. A listener that throws is logged and does not
+ * stop the other listeners or the teardown.
+ *
+ * @param fn - Callback run once on shutdown, awaited before the emit resolves
+ * @returns Unsubscribe function
+ *
+ * @example
+ * ```typescript
+ * const unsubscribe = listenShutdown(async () => {
+ *   await redis.quit();
+ *   await mongoose.disconnect();
+ * });
+ * ```
+ */
+export function listenShutdown(fn: () => void | Promise<void>) {
+  backtest.loggerService.log(LISTEN_SHUTDOWN_METHOD_NAME);
+  // a throwing listener must not break the teardown of the others
+  return shutdownEmitter.subscribe(queued(async () => {
+    try {
+      await fn();
+    } catch (listenerError) {
+      const message = "listenShutdown listener thrown";
+      const payload = {
+        error: errorData(listenerError),
+        message: getErrorMessage(listenerError),
+      };
+      backtest.loggerService.warn(message, payload);
+      console.warn(message, payload);
+    }
+  }));
+}
+
+/**
+ * Subscribes to the shutdown event for a single delivery: the listener runs once and is removed.
+ * The shutdown fires once per process anyway; the variant exists for the symmetry of the `listen*Once`
+ * family and for code that must not hold a subscription afterwards.
+ *
+ * @param fn - Callback run once on shutdown
+ * @returns Unsubscribe function
+ */
+export function listenShutdownOnce(fn: () => void | Promise<void>) {
+  backtest.loggerService.log(LISTEN_SHUTDOWN_ONCE_METHOD_NAME);
+  let disposeFn: Function;
+  return disposeFn = listenShutdown(async () => {
+    disposeFn && disposeFn();
+    await fn();
+  });
 }
 
 /**

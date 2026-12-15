@@ -19,7 +19,10 @@ import {
   PersistBudgetAdapter,
   PersistDictionaryAdapter,
   PersistSessionAdapter,
+  listenShutdownOnce,
 } from "backtest-kit";
+import { singleshot } from "functools-kit";
+import { dispose } from "../utils/dispose";
 
 import PersistCandleInstance from "../classes/PersistCandleInstance";
 import PersistSignalInstance from "../classes/PersistSignalInstance";
@@ -79,6 +82,14 @@ export function setup(config?: Partial<Config>) {
 }
 
 /**
+ * The shutdown of backtest-kit releases the package's clients (see utils/dispose): wired once per
+ * process by the first `install()`, so the event loop can drain when every run has settled.
+ */
+const LISTEN_SHUTDOWN_FN = singleshot(() => {
+    listenShutdownOnce(dispose);
+});
+
+/**
  * Registers MongoDB implementations of all `backtest-kit` persistence adapters
  * without modifying the global connection configuration.
  *
@@ -111,6 +122,7 @@ export function setup(config?: Partial<Config>) {
  * install();
  */
 export function install() {
+    LISTEN_SHUTDOWN_FN();
     PersistCandleAdapter.usePersistCandleAdapter(PersistCandleInstance);
     PersistSignalAdapter.usePersistSignalAdapter(PersistSignalInstance);
     PersistRiskAdapter.usePersistRiskAdapter(PersistRiskInstance);

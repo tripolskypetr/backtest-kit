@@ -21,6 +21,12 @@ import { StateModel } from "../schema/State.schema";
 import { StorageModel } from "../schema/Storage.schema";
 import { StrategyModel } from "../schema/Strategy.schema";
 
+/**
+ * The TypeORM data source of the package, initialized on first use (see PostgresService.waitForInit).
+ * Released by `closePostgres` (through `dispose`, which the shutdown of backtest-kit runs once every
+ * run has settled). No SIGINT handler: a Ctrl+C is the orchestrator's to handle — stop the runs,
+ * then shutdown — and destroying the pool under a run that is still finishing would fail its last writes.
+ */
 export const getPostgres = singleshot(async () => {
 
   const GLOBAL_CONFIG = getConfig();
@@ -54,9 +60,17 @@ export const getPostgres = singleshot(async () => {
 
   await dataSource.initialize();
 
-  process.on("SIGINT", async () => {
-    await dataSource.destroy();
-  });
-
   return dataSource;
 });
+
+/** Destroys the data source if one was initialized and forgets it, so the next use initializes again */
+export const closePostgres = async () => {
+  if (!getPostgres.hasValue()) {
+    return;
+  }
+  const dataSource = await getPostgres().catch(() => null);
+  getPostgres.clear();
+  if (dataSource && dataSource.isInitialized) {
+    await dataSource.destroy();
+  }
+};

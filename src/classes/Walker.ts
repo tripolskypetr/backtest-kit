@@ -5,6 +5,7 @@ import {
   exitEmitter,
   doneWalkerSubject,
   walkerStopSubject,
+  backgroundSettledSubject
 } from "../config/emitters";
 import {
   getErrorMessage,
@@ -349,9 +350,10 @@ export class WalkerInstance {
         throw new Error(`Walker.background has failed for symbol=${symbol} walkerName=${context.walkerName}`);
       }
     }
-    this.task(symbol, context).catch((error) =>
-      exitEmitter.next(new Error(getErrorMessage(error)))
-    );
+    this.task(symbol, context)
+      .catch((error) => exitEmitter.next(new Error(getErrorMessage(error))))
+      // the task has settled, its done event is out and list() reports it: the trigger of shutdown()
+      .finally(() => backgroundSettledSubject.next().catch(() => void 0));
     return () => {
       for (const strategyName of walkerSchema.strategies) {
         backtest.strategyCoreService.stopStrategy(true, symbol, {

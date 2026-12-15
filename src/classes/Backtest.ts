@@ -1,6 +1,6 @@
 import backtest from "../lib";
 import { IPublicSignalRow, StrategyName, CommitPayload, ISignalDto, IPendingSignalDto, StrategyStatus, IDividendDto, IPartialDto, IPartialCostDto, IAverageBuyDto } from "../interfaces/Strategy.interface";
-import { exitEmitter, doneBacktestSubject } from "../config/emitters";
+import { exitEmitter, doneBacktestSubject, backgroundSettledSubject } from "../config/emitters";
 import { GLOBAL_CONFIG } from "../config/params";
 import {
   getErrorMessage,
@@ -480,9 +480,10 @@ export class BacktestInstance {
         );
       }
     }
-    this.task(symbol, context).catch((error) =>
-      exitEmitter.next(new Error(getErrorMessage(error))),
-    );
+    this.task(symbol, context)
+      .catch((error) => exitEmitter.next(new Error(getErrorMessage(error))))
+      // the task has settled, its done event is out and list() reports it: the trigger of shutdown()
+      .finally(() => backgroundSettledSubject.next().catch(() => void 0));
     return () => {
       backtest.strategyCoreService.stopStrategy(true, symbol, {
         strategyName: context.strategyName,

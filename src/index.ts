@@ -146,6 +146,8 @@ export {
   listenSignalLiveOnce,
   listenError,
   listenExit,
+  listenShutdown,
+  listenShutdownOnce,
   listenDoneLive,
   listenDoneLiveOnce,
   listenDoneBacktest,

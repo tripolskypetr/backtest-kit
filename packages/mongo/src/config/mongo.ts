@@ -14,11 +14,23 @@ import { getConfig } from "./params";
  */
 mongoose.Schema.Types.String.checkRequired((value) => value != null);
 
+/** Whether the package dialed the default mongoose connection itself; an application that connected mongoose before the first use keeps the ownership */
+let isConnectionOwner = false;
+
+/**
+ * The mongoose connection of the package, dialed on first use (see MongoService.waitForInit).
+ * Released by `closeMongo` (through `dispose`, which the shutdown of backtest-kit runs once every
+ * run has settled). No SIGINT handler: a Ctrl+C is the orchestrator's to handle — stop the runs,
+ * then shutdown — and closing the connection under a run that is still finishing would leave its
+ * last writes in the mongoose buffer until they time out.
+ */
 export const getMongo = singleshot(async () => {
 
   const GLOBAL_CONFIG = getConfig();
 
-  const mongo = mongoose.connection.readyState === 0
+  isConnectionOwner = mongoose.connection.readyState === 0;
+
+  const mongo = isConnectionOwner
     ? await connect(GLOBAL_CONFIG.CC_MONGO_CONNECTION_STRING)
     : mongoose;
 
@@ -26,9 +38,22 @@ export const getMongo = singleshot(async () => {
     console.error(errorData(err));
   });
 
-  process.once("SIGINT", async () => {
-    await mongo.connection.close();
-  });
-
   return mongo;
 });
+
+/**
+ * Closes the connection the package opened and forgets it, so the next use connects again.
+ * A connection the application opened itself is left to the application.
+ */
+export const closeMongo = async () => {
+  if (!getMongo.hasValue()) {
+    return;
+  }
+  const mongo = await getMongo().catch(() => null);
+  getMongo.clear();
+  if (!mongo || !isConnectionOwner) {
+    return;
+  }
+  isConnectionOwner = false;
+  await mongo.connection.close();
+};

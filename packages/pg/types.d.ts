@@ -110,8 +110,23 @@ declare function install(): void;
  */
 declare function setLogger(logger: ILogger): void;
 
+/**
+ * The TypeORM data source of the package, initialized on first use (see PostgresService.waitForInit).
+ * Released by `closePostgres` (through `dispose`, which the shutdown of backtest-kit runs once every
+ * run has settled). No SIGINT handler: a Ctrl+C is the orchestrator's to handle — stop the runs,
+ * then shutdown — and destroying the pool under a run that is still finishing would fail its last writes.
+ */
 declare const getPostgres: (() => Promise<DataSource>) & functools_kit.ISingleshotClearable<() => Promise<DataSource>>;
 
+/**
+ * The Redis client of the package, created on first use.
+ *
+ * The keep-alive timer is `unref`'d: it keeps the connection warm while the process runs and never
+ * keeps the process alive by itself. The client is released by `closeRedis` (through `dispose`, which
+ * the shutdown of backtest-kit runs once every run has settled). There is no SIGINT handler here: a
+ * Ctrl+C is the orchestrator's to handle — stop the runs, then shutdown — and closing the socket under
+ * a run that is still finishing would lose its last writes.
+ */
 declare const getRedis: (() => Redis) & functools_kit.ISingleshotClearable<() => Redis>;
 
 declare class LoggerService implements ILogger {
@@ -183,4 +198,15 @@ declare const BaseMap: (connectionKey: string, ttlExpireSeconds?: number) => (ne
 
 declare const waitForInit: (() => Promise<void>) & functools_kit.ISingleshotClearable<() => Promise<void>>;
 
-export { BaseCRUD, BaseMap, getConfig, getPostgres, getRedis, install, setConfig, setLogger, setup, waitForInit };
+/**
+ * Releases everything the package holds on the process — the Redis client with its keep-alive timer
+ * and the Postgres data source — and resets the lazy initializers, so a later run in the same process
+ * connects again on first use. Clients that were never created are not created to be closed.
+ *
+ * Wired to the shutdown of backtest-kit by `install()` (`listenShutdownOnce`): once every run has
+ * settled the clients go and the event loop drains, so the process exits on its own. Callable
+ * directly by an application that drives the lifecycle itself.
+ */
+declare const dispose: () => Promise<void>;
+
+export { BaseCRUD, BaseMap, dispose, getConfig, getPostgres, getRedis, install, setConfig, setLogger, setup, waitForInit };

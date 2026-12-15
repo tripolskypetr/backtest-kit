@@ -87,6 +87,7 @@ import "./e2e/mode_parity.test.mjs";
 import "./e2e/listen_daily_watch.test.mjs";
 import "./e2e/frame_end_activation.test.mjs";
 import "./e2e/cross_open.test.mjs";
+import "./e2e/teardown.test.mjs";
 
 import "./spec/audit.test.mjs";
 import "./spec/live.test.mjs";

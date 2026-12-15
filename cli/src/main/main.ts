@@ -2,15 +2,12 @@ import {
   Backtest,
   Live,
   Walker,
-  listenDoneBacktest,
-  listenDoneLive,
-  listenDoneWalker,
-  shutdown,
 } from "backtest-kit";
-import { compose, singleshot } from "functools-kit";
+import { singleshot } from "functools-kit";
 import { getArgs, getPositionals } from "../helpers/getArgs";
 import getEntry from "../helpers/getEntry";
 import notifyShutdown from "../utils/notifyShutdown";
+import notifyFinish from "../utils/notifyFinish";
 import cli from "../lib";
 import { Setup } from "../classes/Setup";
 import { flush } from "./flush";
@@ -57,28 +54,6 @@ const stopMain = async () => {
   await stopLiveList();
   await stopWalkerList();
 };
-
-const listenFinish = singleshot(() => {
-  let disposeRef: Function;
-  const unBacktest = listenDoneBacktest(() => {
-    console.log("Backtest trading finished");
-    disposeRef && disposeRef();
-  });
-  const unLive = listenDoneLive(() => {
-    console.log("Live trading finished");
-    disposeRef && disposeRef();
-  });
-  const unWalker = listenDoneWalker(() => {
-    console.log("Walker comparison finished");
-    disposeRef && disposeRef();
-  });
-  disposeRef = compose(
-    () => unBacktest(),
-    () => unLive(),
-    () => unWalker(),
-  );
-  shutdown();
-});
 
 const BEFORE_EXIT_FN = singleshot(async () => {
   process.off("SIGINT", BEFORE_EXIT_FN);
@@ -156,7 +131,7 @@ export const main = async () => {
 
   await cli.moduleConnectionService.loadModule("main.module");
 
-  listenFinish();
+  notifyFinish();
   listenGracefulShutdown();
 
   await cli.resolveService.attachEntry(path.resolve(cwd, entryPoint));

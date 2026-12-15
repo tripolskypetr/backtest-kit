@@ -9,7 +9,7 @@ import {
   IDividendDto, IPartialDto, IPartialCostDto, IAverageBuyDto,
 } from "../interfaces/Strategy.interface";
 import backtest from "../lib";
-import { exitEmitter, doneLiveSubject } from "../config/emitters";
+import { exitEmitter, doneLiveSubject, backgroundSettledSubject } from "../config/emitters";
 import { GLOBAL_CONFIG } from "../config/params";
 import {
   getErrorMessage,
@@ -456,9 +456,10 @@ export class LiveInstance {
         );
       }
     }
-    this.task(symbol, context).catch((error) =>
-      exitEmitter.next(new Error(getErrorMessage(error))),
-    );
+    this.task(symbol, context)
+      .catch((error) => exitEmitter.next(new Error(getErrorMessage(error))))
+      // the task has settled, its done event is out and list() reports it: the trigger of shutdown()
+      .finally(() => backgroundSettledSubject.next().catch(() => void 0));
     return () => {
       backtest.strategyCoreService.stopStrategy(false, symbol, {
         strategyName: context.strategyName,

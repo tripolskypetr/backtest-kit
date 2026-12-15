@@ -1,6 +1,6 @@
 import { ConnectionStates } from "mongoose";
 
-import { errorData, singleshot, sleep } from "functools-kit";
+import { errorData, singleshot } from "functools-kit";
 import { inject } from "../../core/di";
 import LoggerService from "./LoggerService";
 import TYPES from "../../core/types";
@@ -13,6 +13,16 @@ const CONNECTED_STATE: ConnectionStates = 1;
 
 const CONNECTION_TIMEOUT = 15_000;
 const TIMEOUT_SYMBOL = Symbol("timeout");
+
+/** The connection timeout as a timer that is cleared once the connection wins the race and never holds the process meanwhile */
+const CONNECTION_TIMEOUT_FN = () => {
+  let handle: ReturnType<typeof setTimeout>;
+  const promise = new Promise<typeof TIMEOUT_SYMBOL>((resolve) => {
+    handle = setTimeout(() => resolve(TIMEOUT_SYMBOL), CONNECTION_TIMEOUT);
+    handle.unref();
+  });
+  return { promise, clear: () => clearTimeout(handle) };
+};
 
 const waitForConnect = (mongoose: Mongoose, self: MongooseService) =>
   new Promise<void>((resolve) => {
@@ -48,10 +58,6 @@ const LISTEN_EVENTS_FN = singleshot(
     mongoose.connection.on("reconnected", () => {
       self.loggerService.log("mongooseService reconnected to the database.");
     });
-
-    process.on("SIGINT", async () => {
-      await mongoose.connection.close();
-    });
   }
 );
 
@@ -71,10 +77,12 @@ export class MongooseService {
     if (mongoose.connection.readyState === CONNECTED_STATE) {
       return mongoose;
     }
+    const timeout = CONNECTION_TIMEOUT_FN();
     const result = await Promise.race([
       waitForConnect(mongoose, this),
-      sleep(CONNECTION_TIMEOUT).then(() => TIMEOUT_SYMBOL),
+      timeout.promise,
     ]);
+    timeout.clear();
     if (result === TIMEOUT_SYMBOL) {
       this.waitForInit.clear();
       throw new Error("Mongoose connection timeout");

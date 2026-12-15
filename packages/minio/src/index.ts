@@ -28,3 +28,7 @@ export {
 export {
     waitForInit,
 } from "./utils/waitForInit";
+
+export {
+    dispose,
+} from "./utils/dispose";
