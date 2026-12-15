@@ -1,4 +1,5 @@
 import { singleshot } from "functools-kit";
+import { holdShutdown } from "backtest-kit";
 import { inject } from "../../../lib/core/di";
 import LoggerService from "../base/LoggerService";
 import TYPES from "../../../lib/core/types";
@@ -29,7 +30,13 @@ export class TelegramProviderService {
       return;
     }
 
-    return this.telegramLogicService.connect();
+    // the notifier delivers from the database after the runs are over: the shutdown waits for disable()
+    const release = holdShutdown("telegram provider");
+    const unConnect = this.telegramLogicService.connect();
+    return () => {
+      unConnect && unConnect();
+      release();
+    };
   });
 
   public disable = () => {

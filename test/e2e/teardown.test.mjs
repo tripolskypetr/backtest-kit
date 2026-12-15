@@ -15,7 +15,9 @@ import {
   listenSignalBacktestOnce,
   listenShutdown,
   listenShutdownOnce,
+  holdShutdown,
   shutdown,
+  waitForDone,
 } from "../../build/index.mjs";
 import { Subject, sleep } from "functools-kit";
 
@@ -39,6 +41,10 @@ import { Subject, sleep } from "functools-kit";
  *              a tick is noticed up to 60 s later
  *   listener - listenShutdownOnce fires once; a listenShutdown listener that throws does not stop
  *              the others
+ *   hold     - a component that still needs the process after the runs (a UI server reading candles
+ *              from the database, a notifier) holds the shutdown: the runs settle, waitForDone()
+ *              resolves, but shutdown does not fire until every hold is released; a release called
+ *              twice counts once
  */
 const MIN_MS = 60_000;
 const HOUR_MS = 3_600_000;
@@ -277,5 +283,60 @@ test("TEARDOWN: listenShutdownOnce fires once and a listenShutdown listener that
   } finally {
     record.dispose();
     unsubscribe.forEach((un) => un());
+  }
+});
+
+test("TEARDOWN: a hold keeps shutdown from firing after the runs settle; waitForDone() resolves anyway; the release fires it", async ({ pass, fail }) => {
+  const schema = buildCase("hold");
+  const symbols = ["AAAUSDT", "BBBUSDT"];
+  const record = recordTeardown();
+  try {
+    // Phase 1: a server-like component holds the shutdown before anything runs
+    const release = holdShutdown("teardown test server");
+    shutdown();
+    let doneAt = null;
+    const done = waitForDone().then(() => { doneAt = record.order.length; });
+    for (const symbol of symbols) Backtest.background(symbol, schema);
+    // Phase 2: the runs are over, waitForDone() says so, shutdown stays silent
+    const settled = await Promise.race([done.then(() => true), sleep(TIMEOUT_MS).then(() => false)]);
+    if (!settled) return fail(`waitForDone() did not resolve within ${TIMEOUT_MS} ms: ${record.order.join(" ")}`);
+    if (record.order.filter((e) => e.startsWith("done:")).length !== symbols.length) return fail(`waitForDone() resolved before every done event: ${record.order.join(" ")}`);
+    await sleep(300);
+    if (record.shutdowns()) return fail(`shutdown fired while the hold was active: ${record.order.join(" ")}`);
+    // Phase 3: the holder lets go (twice: the second release is a no-op), shutdown fires once
+    release();
+    release();
+    await record.firedAt(1);
+    await sleep(200);
+    if (record.errors.length) return fail(`errors during the run: ${record.errors.map((e) => e.message || e).join("; ")}`);
+    if (record.shutdowns() !== 1) return fail(`shutdown fired ${record.shutdowns()} times: ${record.order.join(" ")}`);
+    pass(`runs done at event ${doneAt}, shutdown only after the release: ${record.order.join(" ")}`);
+  } catch (error) {
+    fail(error.message || String(error));
+  } finally {
+    record.dispose();
+  }
+});
+
+test("TEARDOWN: a hold taken after the runs settled still has to be released before shutdown fires", async ({ pass, fail }) => {
+  const schema = buildCase("hold-late");
+  const record = recordTeardown();
+  try {
+    Backtest.background("AAAUSDT", schema);
+    const settled = await Promise.race([waitForDone().then(() => true), sleep(TIMEOUT_MS).then(() => false)]);
+    if (!settled) return fail(`waitForDone() did not resolve within ${TIMEOUT_MS} ms: ${record.order.join(" ")}`);
+    // the component comes up after the runs: shutdown() called now must still wait for it
+    const release = holdShutdown("late server");
+    shutdown();
+    await sleep(300);
+    if (record.shutdowns()) return fail(`shutdown fired despite the hold: ${record.order.join(" ")}`);
+    release();
+    await record.firedAt(1);
+    if (record.errors.length) return fail(`errors during the run: ${record.errors.map((e) => e.message || e).join("; ")}`);
+    pass(`late hold respected: ${record.order.join(" ")}`);
+  } catch (error) {
+    fail(error.message || String(error));
+  } finally {
+    record.dispose();
   }
 });

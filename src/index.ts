@@ -89,7 +89,7 @@ export {
   hasNoScheduledSignal,
 } from "./function/strategy";
 export { stopStrategy } from "./function/control";
-export { shutdown } from "./function/shutdown";
+export { shutdown, waitForDone, holdShutdown } from "./function/shutdown";
 export {
   setLogger,
   setConfig,

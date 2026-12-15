@@ -1,4 +1,5 @@
 import { BehaviorSubject, singleshot, sleep } from "functools-kit";
+import { holdShutdown } from "backtest-kit";
 import { serve, lib } from "@backtest-kit/ui";
 import { inject } from "../../../lib/core/di";
 import LoggerService from "../base/LoggerService";
@@ -85,6 +86,9 @@ export class FrontendProviderService {
   public enable = singleshot(() => {
     this.loggerService.log("frontendProviderService enable");
     const { CC_WWWROOT_HOST, CC_WWWROOT_PORT } = getEnv();
+    // the UI reads candles and reports from the database after the runs are over: the process keeps
+    // serving and the shutdown (database clients closing) waits until disable() lets go
+    const release = holdShutdown("frontend provider");
     let unServer: Function;
 
     const init = async () => {
@@ -106,6 +110,7 @@ export class FrontendProviderService {
 
     return () => {
       unServer && unServer();
+      release();
       this.enable.clear();
     };
   });

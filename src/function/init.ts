@@ -51,11 +51,22 @@ export async function waitForReady(isBacktest = true) {
   }
   if (entrySubject.hasListeners) {
     lib.loggerService.debug(`${WAIT_FOR_READY_METHOD_NAME} waiting for entrySubject`);
-    const result = await Promise.race([
-      entrySubject.toPromise(),
-      sleep(MAX_WAIT_SECONDS * SECOND_DELAY).then(() => TIMEOUT_SYMBOL)
-    ])
-    typeof result === "symbol" && console.log("waitForReady timeout");
+    // Cancelable timeout instead of a plain sleep: Promise.race does not cancel the loser, so the
+    // sleep timer stayed referenced for the full MAX_WAIT_SECONDS after the entry had fired — the
+    // CLI process could not exit before 45 s had passed since its start (see the getSignal timeout
+    // of ClientStrategy for the same fix).
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const result = await Promise.race([
+        entrySubject.toPromise(),
+        new Promise<typeof TIMEOUT_SYMBOL>((res) => {
+          timeoutId = setTimeout(() => res(TIMEOUT_SYMBOL), MAX_WAIT_SECONDS * SECOND_DELAY);
+        }),
+      ]);
+      typeof result === "symbol" && console.log("waitForReady timeout");
+    } finally {
+      timeoutId !== undefined && clearTimeout(timeoutId);
+    }
     return;
   }
   for (let i = 0; i !== MAX_WAIT_SECONDS; i++) {

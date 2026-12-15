@@ -2998,6 +2998,12 @@ test("LOCKSTEP: a symbol whose candle fetches wait on a macrotask joins before i
  * start by accident (the existing join test does the same).
  */
 const JOIN_GIVE_UP_MESSAGE = "lockstep join: launched peers still have no cursor";
+/**
+ * Deadline of a serial case: ten starts answered one after the other take seconds before the first
+ * tick, and under the load of the whole suite (one worker per test, all at once) ten 12-hour runs
+ * take far longer than alone. The contract of these tests is the order of events, not their speed.
+ */
+const SERIAL_TIMEOUT_MS = 60_000;
 
 const buildSerialCase = (name, firstFetchDelays) => {
   const exchangeName = `lockstep-serial-exchange-${name}`;
@@ -3048,8 +3054,8 @@ const runSerialCase = async ({ schema, symbols }) => {
   });
   try {
     const launchedAt = Date.now();
-    const done = await runUntilDone(schema, symbols, ERROR_TIMEOUT_MS);
-    return { ticks, warnings, done, launchedAt };
+    const done = await runUntilDone(schema, symbols, SERIAL_TIMEOUT_MS);
+    return { ticks, warnings, done, launchedAt, elapsedMs: Date.now() - launchedAt };
   } finally {
     unPing();
     console.warn = realWarn;
@@ -3063,7 +3069,7 @@ const runSerialCase = async ({ schema, symbols }) => {
 const failedSerialJoin = ({ ticks, warnings, done }, symbols, fail) => {
   const missing = symbols.filter((symbol) => !done.has(symbol));
   if (missing.length) {
-    fail(`${missing.join(", ")} did not finish within ${ERROR_TIMEOUT_MS} ms`);
+    fail(`${missing.join(", ")} did not finish within ${SERIAL_TIMEOUT_MS} ms`);
     return true;
   }
   if (warnings.length) {
@@ -3099,7 +3105,7 @@ test("LOCKSTEP JOIN: ten symbols launched in a row, the exchange answers their f
     const result = await runSerialCase(serial);
     // Phase 2: a launched peer still fetching is alive: the join must wait for it, not start without it
     if (failedSerialJoin(result, serial.symbols, fail)) return;
-    pass(`ten serialized starts joined before the first iteration: ${describeOrder(result.ticks.slice(0, 12))} …`);
+    pass(`ten serialized starts joined before the first iteration in ${result.elapsedMs} ms: ${describeOrder(result.ticks.slice(0, 12))} …`);
   } finally {
     setConfig({ CC_ENABLE_CANDLE_FETCH_MUTEX: true }, true);
   }
@@ -3113,7 +3119,7 @@ test("LOCKSTEP JOIN: one straggler whose first fetch takes 2.5 s: the two others
     const result = await runSerialCase(serial);
     // Phase 2: nothing of SERIAL0 / SERIAL1 past 00:00 may land before SERIAL2's 00:00 tick
     if (failedSerialJoin(result, serial.symbols, fail)) return;
-    pass(`the straggler joined first: ${describeOrder(result.ticks.slice(0, 6))} …`);
+    pass(`the straggler joined first, ${result.elapsedMs} ms: ${describeOrder(result.ticks.slice(0, 6))} …`);
   } finally {
     setConfig({ CC_ENABLE_CANDLE_FETCH_MUTEX: true }, true);
   }
