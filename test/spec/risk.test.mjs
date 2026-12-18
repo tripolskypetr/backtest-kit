@@ -1154,7 +1154,7 @@ test("PersistRiskAdapter overwrites existing data", async ({ pass, fail }) => {
 });
 
 test("PersistRiskAdapter isolates data by riskName", async ({ pass, fail }) => {
-  // Storage per riskName - simulates how PersistBase would store data
+  // Storage per riskName - simulates how PersistJsonBase would store data
   const storageByRisk = new Map();
 
   PersistRiskAdapter.usePersistRiskAdapter(

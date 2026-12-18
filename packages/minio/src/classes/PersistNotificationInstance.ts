@@ -19,6 +19,9 @@ export class PersistNotificationInstance implements IPersistNotificationInstance
       await ioc.notificationDataService.upsert(this.backtest, notification.id, notification);
     }
   }
+  dispose(): void {
+    void 0;
+  }
 }
 
 export default PersistNotificationInstance;

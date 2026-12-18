@@ -48,7 +48,7 @@ class CandleAdapter implements IPersistCandleInstance {
 
 ## Write visibility contract
 
-The engine has a hard durability requirement for writes: once *writeCandlesData* returns control, the very next *readCandlesData* **must** see what was written. The file adapter satisfies this trivially (*fs.writeFile* → *fs.readFile* will see each other). But a naive implementation on top of any database — "read, and if it's not there, insert" — **violates** the contract under concurrent writes.
+The engine has a hard durability requirement for writes: once *writeCandlesData* returns control, the very next *readCandlesData* **must** see what was written. The file adapters satisfy this trivially: the per-candle one because *fs.writeFile* → *fs.readFile* see each other, the default JSONL journal because an append resolves only once the bytes reached the file descriptor and the in-memory index is updated after that. But a naive implementation on top of any database — "read, and if it's not there, insert" — **violates** the contract under concurrent writes.
 
 ![highload_write_race_visibility](../../assets/images/highload_write_race_visibility.png)
 

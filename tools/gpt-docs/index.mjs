@@ -60,7 +60,7 @@ const HEADER_CONTENT =
   "  * **Global Services:** Context wrappers for public API (StrategyGlobalService, ExchangeGlobalService, FrameGlobalService)\n" +
   "  * **Logic Services:** Async generator orchestration (BacktestLogicPrivateService, LiveLogicPrivateService)\n" +
   "  * **Markdown Services:** Auto-generated reports with tick-based event log (BacktestMarkdownService, LiveMarkdownService)\n" +
-  "* **Persistence Layer:** Crash-safe atomic file writes with PersistSignalAdaper, extensible via PersistBase\n" +
+  "* **Persistence Layer:** Crash-safe atomic file writes with PersistSignalAdaper, extensible via PersistJsonBase\n" +
   "* **Event Layer:** Subject-based emitters (signalEmitter, errorEmitter, doneEmitter) with queued async processing\n" +
   "\n" +
   "**Key Design Patterns:**\n" +
@@ -73,7 +73,7 @@ const HEADER_CONTENT =
   "* **Registry Pattern:** Schema services use ToolRegistry for configuration management\n" +
   "* **Singleshot Initialization:** One-time operations with cached promise results\n" +
   "* **Persist-and-Restart:** Stateless process design with disk-based state recovery\n" +
-  "* **Pluggable Adapters:** PersistBase as base class for custom storage backends\n" +
+  "* **Pluggable Adapters:** PersistJsonBase as base class for custom storage backends\n" +
   "* **Queued Processing:** Sequential event handling with functools-kit queued wrapper\n" +
   "\n" +
   "**Data Flow (Backtest):**\n" +

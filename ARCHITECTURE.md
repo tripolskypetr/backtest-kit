@@ -637,9 +637,9 @@ Users can extend the framework by:
 
 3. **Custom persistence adapter**:
    ```typescript
-   import { PersistSignalAdaper, PersistBase } from "backtest-kit";
+   import { PersistSignalAdaper, PersistJsonBase } from "backtest-kit";
 
-   class CustomPersist extends PersistBase {
+   class CustomPersist extends PersistJsonBase {
      async readValue(entityId) { /* ... */ }
      async writeValue(entityId, entity) { /* ... */ }
    }

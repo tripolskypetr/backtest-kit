@@ -1018,6 +1018,8 @@ Most exchanges expose only the *current* book (Binance `GET /api/v3/depth`), so 
 
 `warmCandles`, `checkCandles`, `cacheCandles` (exported) pre-warm and validate a persistent candle cache. The cache uses the **identical timestamp math** as the runtime fetch path: a lookup computes the expected `since + i*stepMs` timestamps and returns all candles if present, `null` on any miss. `CC_ENABLE_CANDLE_FETCH_MUTEX` (default `true`) serializes concurrent fetches of the same candles to avoid redundant API calls.
 
+By default the cache is a **JSONL journal** per `(exchange, symbol, interval)` at `./dump/data/candle/{exchange}/{symbol}/{interval}.jsonl` (`PersistCandleJsonlInstance`): `waitForInit` streams the file once into a `timestamp → byte range` index, appends go through a single stream kept open for the instance lifetime, and a window is read by offset (neighbouring candles coalesce into one syscall). Nothing is ever deleted from the journal. `PersistCandleAdapter.useJson()` switches to one file per candle, `useJsonl()` back. `PersistCandleAdapter.listCandlesData(symbol, interval, exchange, since, until)` streams a cached range in ascending order as an **async iterator** — the primitive behind the alignment/gap checker — and is part of `IPersistCandleInstance`, so custom adapters implement it too.
+
 ---
 
 ## 12. PNL, DCA & effective-price math
@@ -2225,7 +2227,7 @@ Up to `CC_MAX_NOTIFICATIONS` (default 500) notifications are retained. `@backtes
 
 ## 25. Persistence adapters
 
-Default persistence is **file-based with atomic writes** under `./dump/`. There are **15 independent persistence domains**, each with its own adapter you can replace (Redis, MongoDB, PostgreSQL, …) for distributed or high-performance deployments. In **backtest mode persistence is skipped** for performance; it is active in **live mode** for crash recovery.
+Default persistence is **file-based** under `./dump/`: the write-once domains (Candle, Log, Notification) use an append-only **JSONL journal** per context (`PersistJsonlBase`, switch with `useJsonl()` / `useJson()`), every other domain uses one **atomically written JSON file per key** (`PersistJsonBase`). There are **15 independent persistence domains**, each with its own adapter you can replace (Redis, MongoDB, PostgreSQL, …) for distributed or high-performance deployments. In **backtest mode persistence is skipped** for performance; it is active in **live mode** for crash recovery.
 
 ### 25.1 The 15 domains
 
@@ -2239,10 +2241,10 @@ Each domain `X` exports: a data type `XData`, an adapter namespace `PersistXAdap
 | 4 | `Strategy` | Deferred strategy state (commit queue, created/closed/cancelled/activated signal). |
 | 5 | `Partial` | Per-signal partial milestone levels (dedup, crash-safe). |
 | 6 | `Breakeven` | Per-signal breakeven flags. |
-| 7 | `Candle` | OHLCV cache. `PersistCandleAdapter`. |
+| 7 | `Candle` | OHLCV cache. `PersistCandleAdapter`. JSONL journal per (exchange, symbol, interval); `listCandlesData` streams a range. |
 | 8 | `Storage` | General key-value store ([§20.4](#204-storage--recent)). |
-| 9 | `Notification` | Notification log ([§24](#24-notifications)). |
-| 10 | `Log` | Log lines (capped at `CC_MAX_LOG_LINES`). |
+| 9 | `Notification` | Notification log ([§24](#24-notifications)). JSONL journal per mode, reads return the newest `CC_MAX_NOTIFICATIONS`. |
+| 10 | `Log` | Log lines. JSONL journal, reads return the newest `CC_MAX_LOG_LINES`. |
 | 11 | `Measure` | Performance metric samples. |
 | 12 | `Memory` | BM25-searchable per-signal memory ([§20.1](#201-memory--bm25-searchable-per-signal-store)). |
 | 13 | `Interval` | Interval/throttle bookkeeping. |
@@ -2258,6 +2260,9 @@ Each domain `X` exports: a data type `XData`, an adapter namespace `PersistXAdap
   schedule/{strategyName}/{symbol}.json     # scheduled signal
   risk/{riskName}/positions.json            # active positions
   partial/{symbol}/levels.json              # partial milestone levels
+  candle/{exchange}/{symbol}/{interval}.jsonl   # OHLCV cache journal (append-only)
+  log/log.jsonl                             # log journal (append-only)
+  notification/{backtest|live}.jsonl        # notification journal (append-only)
   ...
 ./dump/backtest/{strategyName}.md           # reports
 ./dump/live/{strategyName}.md
@@ -2266,10 +2271,12 @@ Each domain `X` exports: a data type `XData`, an adapter namespace `PersistXAdap
 ./dump/schedule/{strategyName}.md
 ```
 
-### 25.3 `PersistBase` — the base contract
+JSONL journals are never rewritten: `waitForInit` streams the file once and keeps only `key → byte range` in memory, records are read by offset, appends go through one stream opened for the instance lifetime, and a crash fragment at the tail is kept and terminated with a newline rather than truncated. A key written twice simply has two lines and the last one wins. Domains that rewrite the same key many times (Storage every tick, Memory, Measure, Interval, Partial, Breakeven) keep the per-key JSON layout.
+
+### 25.3 `PersistJsonBase` — the base contract
 
 ```typescript
-class PersistBase {
+class PersistJsonBase {
   constructor(entityName: string, baseDir: string);
   waitForInit(initial: boolean): Promise<void>;
   readValue<T>(entityId: string | number): Promise<T>;     // throw if missing
@@ -2283,16 +2290,16 @@ class PersistBase {
 }
 ```
 
-Exported helpers: `SignalData`, `EntityId`, `PersistBase`, `TPersistBase`, `IPersistBase`, `TPersistBaseCtor`, plus the full `PersistXAdapter` / `IPersistXInstance` / `PersistXInstance` / `TPersistXInstanceCtor` / `XData` set for all 15 domains (+ Session).
+Exported helpers: `SignalData`, `EntityId`, `PersistJsonBase`, `TPersistJsonBase`, `IPersistBase`, `TPersistBaseCtor`, plus the full `PersistXAdapter` / `IPersistXInstance` / `PersistXInstance` / `TPersistXInstanceCtor` / `XData` set for all 15 domains (+ Session).
 
 ### 25.4 Custom adapter — Redis example
 
 ```typescript
-import { PersistBase, PersistSignalAdapter, PersistRiskAdapter, PersistScheduleAdapter } from "backtest-kit";
+import { PersistJsonBase, PersistSignalAdapter, PersistRiskAdapter, PersistScheduleAdapter } from "backtest-kit";
 import Redis from "ioredis";
 const redis = new Redis();
 
-class RedisPersist extends PersistBase {
+class RedisPersist extends PersistJsonBase {
   async waitForInit() { /* connection already established */ }
   async readValue<T>(id) {
     const data = await redis.get(`${this.entityName}:${id}`);
@@ -2324,13 +2331,13 @@ PersistRiskAdapter.usePersistRiskAdapter(RedisPersist);
 ### 25.6 Custom adapter — MongoDB example
 
 ```typescript
-import { PersistBase, PersistSignalAdapter, PersistRiskAdapter } from "backtest-kit";
+import { PersistJsonBase, PersistSignalAdapter, PersistRiskAdapter } from "backtest-kit";
 import { MongoClient, Collection } from "mongodb";
 
 const client = new MongoClient("mongodb://localhost:27017");
 const db = client.db("backtest-kit");
 
-class MongoPersist extends PersistBase {
+class MongoPersist extends PersistJsonBase {
   private collection: Collection;
   constructor(entityName: string, baseDir: string) {
     super(entityName, baseDir);
@@ -2386,8 +2393,8 @@ The same dual-layer recovery applies to partial milestone levels (`PersistPartia
 ### 25.5 Direct use
 
 ```typescript
-import { PersistBase } from "backtest-kit";
-const logs = new PersistBase("trading-logs", "./dump/custom");
+import { PersistJsonBase } from "backtest-kit";
+const logs = new PersistJsonBase("trading-logs", "./dump/custom");
 await logs.waitForInit(true);
 await logs.writeValue("log-1", { timestamp: Date.now(), message: "started" });
 const log = await logs.readValue("log-1");
@@ -2653,7 +2660,7 @@ Everything below is exported from the `backtest-kit` package root.
 
 **Events:** `listenSignal(+Once/Backtest/Live)` `listenError` `listenExit` `listenDoneLive` `listenDoneBacktest` `listenDoneWalker` `listenBacktestProgress` `listenPerformance` `listenWalker(+Once/Complete/Progress)` `listenValidation` `listenPartialLossAvailable(+Once)` `listenPartialProfitAvailable(+Once)` `listenBreakevenAvailable(+Once)` `listenRisk(+Once)` `listenSchedulePing(+Once/Interval)` `listenActivePing(+Once/Interval)` `listenIdlePing(+Once/Interval)` `listenStrategyCommit(+Once)` `listenSync(+Once)` `listenCheck(+Once)` `listenHighestProfit(+Once)` `listenMaxDrawdown(+Once)` `listenBudget(+Once)` `listenSignalNotify(+Once)` `listenBeforeStart(+Once)` `listenAfterEnd(+Once)` · `emitters`
 
-**Broker / Cron / persistence:** `Broker` `BrokerBase` `IBroker` `TBrokerCtor` + all `Broker*Payload` types · `OrderTransientError` `OrderRejectedError` `OrderDeletedError` (typed gate/check outcomes, [§42](#42-adaptive-broker-three-error-classes-bounded-retries--attempt)) · `IBrokerOrderVerdict` `BROKER_ORDER_VERDICT` (framework-side verdict union + runtime brand) · `Cron` (`CronEntry` `CronHandle` `CronCallback`) · `PersistBase` + the 15-domain `Persist*Adapter` / `IPersist*Instance` / `Persist*Instance` / `*Data` sets · `Session`/`Storage`/`Recent`/`Memory`/`State`/`Notification`/`Dump` utility classes & variants
+**Broker / Cron / persistence:** `Broker` `BrokerBase` `IBroker` `TBrokerCtor` + all `Broker*Payload` types · `OrderTransientError` `OrderRejectedError` `OrderDeletedError` (typed gate/check outcomes, [§42](#42-adaptive-broker-three-error-classes-bounded-retries--attempt)) · `IBrokerOrderVerdict` `BROKER_ORDER_VERDICT` (framework-side verdict union + runtime brand) · `Cron` (`CronEntry` `CronHandle` `CronCallback`) · `PersistJsonBase` + the 15-domain `Persist*Adapter` / `IPersist*Instance` / `Persist*Instance` / `*Data` sets · `Session`/`Storage`/`Recent`/`Memory`/`State`/`Notification`/`Dump` utility classes & variants
 
 **Models & types:** `BacktestStatisticsModel` `LiveStatisticsModel` `HeatmapStatisticsModel` `ScheduleStatisticsModel` `PerformanceStatisticsModel` `WalkerStatisticsModel` `PartialStatisticsModel` `HighestProfitStatisticsModel` `MaxDrawdownStatisticsModel` `BudgetStatisticsModel` `RiskStatisticsModel` `BreakevenStatisticsModel` `StrategyStatisticsModel` · `NotificationModel` (+ all notification variants) · `MessageModel` · `ColumnModel` · all `I*Schema` / `I*` interfaces and `*Name` aliases listed throughout this document.
 

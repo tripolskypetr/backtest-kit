@@ -1,6 +1,7 @@
 import * as di_scoped from 'di-scoped';
 import * as functools_kit from 'functools-kit';
 import { TIMEOUT_SYMBOL, Subject, BehaviorSubject } from 'functools-kit';
+import fs from 'fs/promises';
 import { WriteStream } from 'fs';
 
 /**
@@ -15238,8 +15239,12 @@ interface SignalInfoNotification {
  */
 type NotificationModel = SignalOpenedNotification | SignalClosedNotification | PartialProfitAvailableNotification | PartialLossAvailableNotification | BreakevenAvailableNotification | PartialProfitCommitNotification | PartialLossCommitNotification | BreakevenCommitNotification | AverageBuyCommitNotification | DividendCommitNotification | ActivateScheduledCommitNotification | TrailingStopCommitNotification | TrailingTakeCommitNotification | CancelScheduledCommitNotification | ClosePendingCommitNotification | OrderSyncOpenNotification | OrderSyncCloseNotification | OrderSyncCheckNotification | OrderContinueCheckNotification | OrderStopCheckNotification | OrderFillOpenNotification | OrderFillCloseNotification | OrderRejectOpenNotification | OrderRejectCloseNotification | RiskRejectionNotification | SignalScheduledNotification | SignalCancelledNotification | InfoErrorNotification | CriticalErrorNotification | ValidationErrorNotification | StrategyPauseNotification | SignalInfoNotification;
 
-/** Symbol key for the singleshot waitForInit function on PersistBase instances. */
+/** Symbol key for the singleshot waitForInit function on PersistJsonBase instances. */
 declare const BASE_WAIT_FOR_INIT_SYMBOL: unique symbol;
+/** Symbol key for the singleshot waitForInit function on PersistJsonlBase instances. */
+declare const JSONL_BASE_WAIT_FOR_INIT_SYMBOL: unique symbol;
+/** Symbol key for the queued, timeout-protected append function on PersistJsonlBase instances. */
+declare const JSONL_BASE_WRITE_SYMBOL: unique symbol;
 /**
  * Signal data stored in persistence layer.
  * Contains nullable signal for atomic updates.
@@ -15263,11 +15268,11 @@ type IntervalData = {
     removed: boolean;
 };
 /**
- * Type helper for PersistBase instance.
+ * Type helper for PersistJsonBase instance.
  */
-type TPersistBase = InstanceType<typeof PersistBase>;
+type TPersistJsonBase = InstanceType<typeof PersistJsonBase>;
 /**
- * Constructor type for PersistBase.
+ * Constructor type for PersistJsonBase.
  * Used for custom persistence adapters.
  */
 type TPersistBaseCtor<EntityName extends string = string, Entity extends IEntity | null = IEntity> = new (entityName: EntityName, baseDir: string) => IPersistBase<Entity>;
@@ -15287,7 +15292,7 @@ interface IEntity {
  *
  * Architecture:
  * - IPersistBase: Public API for custom adapters (5 methods: waitForInit, readValue, hasValue, writeValue, keys)
- * - PersistBase: Default implementation with keys() method for validation and iteration
+ * - PersistJsonBase: Default implementation with keys() method for validation and iteration
  * - TPersistBaseCtor: Constructor type requiring IPersistBase
  */
 interface IPersistBase<Entity extends IEntity | null = IEntity> {
@@ -15344,13 +15349,13 @@ interface IPersistBase<Entity extends IEntity | null = IEntity> {
  *
  * @example
  * ```typescript
- * const persist = new PersistBase("my-entity", "./data");
+ * const persist = new PersistJsonBase("my-entity", "./data");
  * await persist.waitForInit(true);
  * await persist.writeValue("key1", { data: "value" });
  * const value = await persist.readValue("key1");
  * ```
  */
-declare class PersistBase<EntityName extends string = string> implements IPersistBase {
+declare class PersistJsonBase<EntityName extends string = string> implements IPersistBase {
     readonly entityName: EntityName;
     readonly baseDir: string;
     /** Computed directory path for entity storage */
@@ -15359,7 +15364,7 @@ declare class PersistBase<EntityName extends string = string> implements IPersis
      * Creates new persistence instance.
      *
      * @param entityName - Unique entity type identifier
-     * @param baseDir - Base directory for all entities (default: ./dump/data)
+     * @param baseDir - Base directory for all entities (default: <cwd>/logs/data)
      */
     constructor(entityName: EntityName, baseDir?: string);
     /**
@@ -15384,6 +15389,144 @@ declare class PersistBase<EntityName extends string = string> implements IPersis
      */
     keys(): AsyncGenerator<EntityId>;
 }
+/**
+ * Byte location of one record inside a JSONL journal: `offset` is the first
+ * byte of the line, `length` is the line length WITHOUT the trailing newline.
+ */
+interface IJsonlLocation {
+    offset: number;
+    length: number;
+}
+/**
+ * Base class for append-only JSONL persistence: one journal file per entity,
+ * one JSON document per line, never rewritten.
+ *
+ * Features:
+ * - `waitForInit` streams the journal once and keeps only `key -> byte range`
+ *   in memory, so multi-GB files cost RAM proportional to the record count,
+ *   not the file size
+ * - A single append stream (`flags: "a"`) stays open for the instance lifetime;
+ *   appends are serialized through a queue and resolve only after the bytes
+ *   reached the file descriptor, so a key found in the index is always readable
+ * - Point reads go through one persistent read handle by offset; neighbouring
+ *   records are coalesced into one syscall
+ * - `entries()` replays the whole journal as an async iterator for consumers
+ *   that need everything (or its tail) without holding the file in memory
+ * - Nothing is ever deleted or compacted: a record written twice simply has two
+ *   lines and the LAST one wins; unreadable lines and crash fragments are kept
+ *   and reported, which makes the journal the debugging record of the process
+ *
+ * Suited for write-once keys (candles, log entries, notifications). Adapters
+ * that rewrite the same key many times (positions updated every tick, soft
+ * deletes) keep the per-key `PersistJsonBase` layout instead.
+ *
+ * @example
+ * ```typescript
+ * const journal = new PersistJsonlBase<ICandleData>("binance/BTCUSDT/1m", "./dump/data/candle", (c) => String(c.timestamp));
+ * await journal.waitForInit(true);
+ * await journal.writeValues(candles);
+ * const [first] = await journal.readMany([String(candles[0].timestamp)]);
+ * for await (const candle of journal.entries()) { ... }
+ * journal.dispose();
+ * ```
+ */
+declare class PersistJsonlBase<T extends object = object> {
+    readonly entityName: string;
+    readonly baseDir: string;
+    readonly keyOf: (row: T) => string;
+    /** Absolute or cwd-relative path of the journal file */
+    readonly _filePath: string;
+    /** `key -> byte range` of the LAST line written for that key */
+    readonly _index: Map<string, IJsonlLocation>;
+    /** Current journal length in bytes; the offset the next append lands at */
+    _size: number;
+    /** Persistent read handle for offset reads, null until initialized or after dispose */
+    _readHandle: fs.FileHandle | null;
+    /** Append stream, null until initialized or after dispose */
+    _stream: WriteStream | null;
+    /** First stream error; every later append fails fast with it */
+    _streamError: Error | null;
+    /** Unsubscribe handle of the shutdownEmitter subscription */
+    _unsubscribeShutdown: (() => void) | null;
+    /**
+     * Creates a new JSONL journal.
+     *
+     * @param entityName - Journal name, may contain `/` to nest directories
+     * @param baseDir - Base directory; the journal lives at `<baseDir>/<entityName>.jsonl`
+     * @param keyOf - Extracts the index key from a record
+     */
+    constructor(entityName: string, baseDir: string, keyOf: (row: T) => string);
+    [JSONL_BASE_WAIT_FOR_INIT_SYMBOL]: (() => Promise<void>) & functools_kit.ISingleshotClearable<() => Promise<void>>;
+    /**
+     * Queued, timeout-protected append. The byte range is reserved BEFORE the
+     * write is issued: the stream preserves write order, so an append that
+     * starts after a timeout here still lands behind these bytes and the
+     * reserved offsets stay exact. The index is updated only after the bytes
+     * reached the file descriptor, so a reader that finds the key is
+     * guaranteed to see the record.
+     */
+    [JSONL_BASE_WRITE_SYMBOL]: functools_kit.IWrappedQueuedFn<void | typeof TIMEOUT_SYMBOL, [rows: T[]]>;
+    /**
+     * Initializes the journal: creates the file, builds the index with one
+     * streaming pass, opens the read handle and the append stream.
+     * Uses singleshot so repeated calls are no-ops.
+     *
+     * @param initial - Whether this is the first initialization (informational)
+     */
+    waitForInit(initial: boolean): Promise<void>;
+    /**
+     * Whether a record with this key is indexed.
+     */
+    has(key: string): boolean;
+    /**
+     * Indexed keys in journal (insertion) order. Synchronous: the index is in memory.
+     */
+    keys(): IterableIterator<string>;
+    /**
+     * Reads one record by key.
+     *
+     * @throws Error if the key is not indexed or the line cannot be read
+     */
+    readValue(key: string): Promise<T>;
+    /**
+     * Reads several records by key, in the order of `keys`. Byte ranges are
+     * sorted and neighbours within JSONL_BASE_READ_COALESCE_GAP are fetched
+     * with one syscall, so a contiguous window costs a single read.
+     *
+     * @throws Error if any key is not indexed or a line cannot be read
+     */
+    readMany(keys: string[]): Promise<T[]>;
+    /**
+     * Appends records as one chunk and indexes them once the bytes are on the
+     * file descriptor. Keys that already exist get a NEW line; the index then
+     * points at the newest one and the old line stays in the journal.
+     *
+     * @throws Error if the stream failed, the instance is disposed, or the
+     *   append did not complete within JSONL_BASE_WRITE_TIMEOUT_MS
+     */
+    writeValues(rows: T[]): Promise<void>;
+    /**
+     * Appends one record. See writeValues.
+     */
+    writeValue(row: T): Promise<void>;
+    /**
+     * Replays every readable record of the journal in file order as an async
+     * iterator. Duplicated keys appear as many times as they were written;
+     * unreadable lines are reported and skipped. The file is streamed, so the
+     * consumer decides how much to keep.
+     */
+    entries(): AsyncGenerator<T>;
+    /**
+     * Ends the append stream and closes the read handle. Called by the owning
+     * Utils on `clear()` / adapter switch and on shutdownEmitter. The journal
+     * on disk is untouched; a new instance re-indexes it.
+     */
+    dispose(): void;
+}
+/**
+ * Type helper for PersistJsonlBase instance.
+ */
+type TPersistJsonlBase<T extends object = object> = PersistJsonlBase<T>;
 /**
  * Per-context signal persistence instance interface.
  * Scoped to a specific (symbol, strategyName, exchangeName) triple.
@@ -15417,8 +15560,8 @@ interface IPersistSignalInstance {
  * Default file-based implementation of IPersistSignalInstance.
  *
  * Features:
- * - Wraps PersistBase for atomic JSON writes
- * - Uses symbol as entity ID within a per-context PersistBase
+ * - Wraps PersistJsonBase for atomic JSON writes
+ * - Uses symbol as entity ID within a per-context PersistJsonBase
  * - Crash-safe via atomic writes
  *
  * @example
@@ -15444,8 +15587,8 @@ declare class PersistSignalInstance implements IPersistSignalInstance {
      */
     constructor(symbol: string, strategyName: StrategyName, exchangeName: ExchangeName);
     /**
-     * Initializes the underlying PersistBase storage.
-     * Delegates to PersistBase.waitForInit which uses singleshot.
+     * Initializes the underlying PersistJsonBase storage.
+     * Delegates to PersistJsonBase.waitForInit which uses singleshot.
      *
      * @param initial - Whether this is the first initialization
      * @returns Promise that resolves when initialization is complete
@@ -15543,10 +15686,10 @@ declare class PersistSignalUtils {
  * PersistSignalAdapter.usePersistSignalAdapter(RedisPersist);
  *
  * // Read signal
- * const signal = await PersistSignalAdapter.readSignalData("my-strategy", "BTCUSDT");
+ * const signal = await PersistSignalAdapter.readSignalData("BTCUSDT", "my-strategy", "binance");
  *
  * // Write signal
- * await PersistSignalAdapter.writeSignalData(signal, "my-strategy", "BTCUSDT");
+ * await PersistSignalAdapter.writeSignalData(signal, "BTCUSDT", "my-strategy", "binance");
  * ```
  */
 declare const PersistSignalAdapter: PersistSignalUtils;
@@ -15590,16 +15733,16 @@ interface IPersistRiskInstance {
  * Default file-based implementation of IPersistRiskInstance.
  *
  * Features:
- * - Wraps PersistBase for atomic JSON writes
- * - Uses fixed entity ID "positions" within a per-context PersistBase
+ * - Wraps PersistJsonBase for atomic JSON writes
+ * - Uses fixed entity ID "positions" within a per-context PersistJsonBase
  * - Crash-safe via atomic writes
  *
  * @example
  * ```typescript
  * const instance = new PersistRiskInstance("my-risk", "binance");
  * await instance.waitForInit(true);
- * await instance.writePositionData([["strategy:BTCUSDT", positionData]]);
- * const positions = await instance.readPositionData();
+ * await instance.writePositionData([["strategy:BTCUSDT", positionData]], when);
+ * const positions = await instance.readPositionData(when);
  * ```
  */
 declare class PersistRiskInstance implements IPersistRiskInstance {
@@ -15617,7 +15760,7 @@ declare class PersistRiskInstance implements IPersistRiskInstance {
      */
     constructor(riskName: RiskName, exchangeName: ExchangeName);
     /**
-     * Initializes the underlying PersistBase storage.
+     * Initializes the underlying PersistJsonBase storage.
      *
      * @param initial - Whether this is the first initialization
      * @returns Promise that resolves when initialization is complete
@@ -15716,10 +15859,10 @@ declare class PersistRiskUtils {
  * PersistRiskAdapter.usePersistRiskAdapter(RedisPersist);
  *
  * // Read positions
- * const positions = await PersistRiskAdapter.readPositionData("my-risk");
+ * const positions = await PersistRiskAdapter.readPositionData("my-risk", "binance", when);
  *
  * // Write positions
- * await PersistRiskAdapter.writePositionData(positionsMap, "my-risk");
+ * await PersistRiskAdapter.writePositionData(positions, "my-risk", "binance", when);
  * ```
  */
 declare const PersistRiskAdapter: PersistRiskUtils;
@@ -15761,8 +15904,8 @@ interface IPersistScheduleInstance {
  * Default file-based implementation of IPersistScheduleInstance.
  *
  * Features:
- * - Wraps PersistBase for atomic JSON writes
- * - Uses symbol as entity ID within a per-context PersistBase
+ * - Wraps PersistJsonBase for atomic JSON writes
+ * - Uses symbol as entity ID within a per-context PersistJsonBase
  * - Crash-safe via atomic writes
  *
  * @example
@@ -15788,7 +15931,7 @@ declare class PersistScheduleInstance implements IPersistScheduleInstance {
      */
     constructor(symbol: string, strategyName: StrategyName, exchangeName: ExchangeName);
     /**
-     * Initializes the underlying PersistBase storage.
+     * Initializes the underlying PersistJsonBase storage.
      *
      * @param initial - Whether this is the first initialization
      * @returns Promise that resolves when initialization is complete
@@ -15886,10 +16029,10 @@ declare class PersistScheduleUtils {
  * PersistScheduleAdapter.usePersistScheduleAdapter(RedisPersist);
  *
  * // Read scheduled signal
- * const scheduled = await PersistScheduleAdapter.readScheduleData("my-strategy", "BTCUSDT");
+ * const scheduled = await PersistScheduleAdapter.readScheduleData("BTCUSDT", "my-strategy", "binance");
  *
  * // Write scheduled signal
- * await PersistScheduleAdapter.writeScheduleData(scheduled, "my-strategy", "BTCUSDT");
+ * await PersistScheduleAdapter.writeScheduleData(scheduled, "BTCUSDT", "my-strategy", "binance");
  * ```
  */
 declare const PersistScheduleAdapter: PersistScheduleUtils;
@@ -16024,8 +16167,8 @@ interface IPersistStrategyInstance {
  * Default file-based implementation of IPersistStrategyInstance.
  *
  * Features:
- * - Wraps PersistBase for atomic JSON writes
- * - Uses fixed entity ID "strategy" within a per-context PersistBase
+ * - Wraps PersistJsonBase for atomic JSON writes
+ * - Uses fixed entity ID "strategy" within a per-context PersistJsonBase
  * - Crash-safe via atomic writes
  *
  * @example
@@ -16053,7 +16196,7 @@ declare class PersistStrategyInstance implements IPersistStrategyInstance {
      */
     constructor(symbol: string, strategyName: StrategyName, exchangeName: ExchangeName);
     /**
-     * Initializes the underlying PersistBase storage.
+     * Initializes the underlying PersistJsonBase storage.
      *
      * @param initial - Whether this is the first initialization
      * @returns Promise that resolves when initialization is complete
@@ -16204,16 +16347,16 @@ interface IPersistPartialInstance {
  * Default file-based implementation of IPersistPartialInstance.
  *
  * Features:
- * - Wraps PersistBase for atomic JSON writes
- * - Uses signalId as entity ID within a per-context PersistBase
+ * - Wraps PersistJsonBase for atomic JSON writes
+ * - Uses signalId as entity ID within a per-context PersistJsonBase
  * - Crash-safe via atomic writes
  *
  * @example
  * ```typescript
  * const instance = new PersistPartialInstance("BTCUSDT", "my-strategy", "binance");
  * await instance.waitForInit(true);
- * await instance.writePartialData(partialData, "signal-id-1");
- * const restored = await instance.readPartialData("signal-id-1");
+ * await instance.writePartialData(partialData, "signal-id-1", when);
+ * const restored = await instance.readPartialData("signal-id-1", when);
  * ```
  */
 declare class PersistPartialInstance implements IPersistPartialInstance {
@@ -16231,7 +16374,7 @@ declare class PersistPartialInstance implements IPersistPartialInstance {
      */
     constructor(symbol: string, strategyName: StrategyName, exchangeName: ExchangeName);
     /**
-     * Initializes the underlying PersistBase storage.
+     * Initializes the underlying PersistJsonBase storage.
      *
      * @param initial - Whether this is the first initialization
      * @returns Promise that resolves when initialization is complete
@@ -16337,10 +16480,14 @@ declare class PersistPartialUtils {
  * PersistPartialAdapter.usePersistPartialAdapter(RedisPersist);
  *
  * // Read partial data
- * const partialData = await PersistPartialAdapter.readPartialData("BTCUSDT", "my-strategy");
+ * const partialData = await PersistPartialAdapter.readPartialData(
+ *   "BTCUSDT", "my-strategy", "signal-id-1", "binance", when
+ * );
  *
  * // Write partial data
- * await PersistPartialAdapter.writePartialData(partialData, "BTCUSDT", "my-strategy");
+ * await PersistPartialAdapter.writePartialData(
+ *   partialData, "BTCUSDT", "my-strategy", "signal-id-1", "binance", when
+ * );
  * ```
  */
 declare const PersistPartialAdapter: PersistPartialUtils;
@@ -16389,16 +16536,16 @@ interface IPersistBreakevenInstance {
  * Default file-based implementation of IPersistBreakevenInstance.
  *
  * Features:
- * - Wraps PersistBase for atomic JSON writes
- * - Uses signalId as entity ID within a per-context PersistBase
+ * - Wraps PersistJsonBase for atomic JSON writes
+ * - Uses signalId as entity ID within a per-context PersistJsonBase
  * - Crash-safe via atomic writes
  *
  * @example
  * ```typescript
  * const instance = new PersistBreakevenInstance("BTCUSDT", "my-strategy", "binance");
  * await instance.waitForInit(true);
- * await instance.writeBreakevenData(breakevenData, "signal-id-1");
- * const restored = await instance.readBreakevenData("signal-id-1");
+ * await instance.writeBreakevenData(breakevenData, "signal-id-1", when);
+ * const restored = await instance.readBreakevenData("signal-id-1", when);
  * ```
  */
 declare class PersistBreakevenInstance implements IPersistBreakevenInstance {
@@ -16416,7 +16563,7 @@ declare class PersistBreakevenInstance implements IPersistBreakevenInstance {
      */
     constructor(symbol: string, strategyName: StrategyName, exchangeName: ExchangeName);
     /**
-     * Initializes the underlying PersistBase storage.
+     * Initializes the underlying PersistJsonBase storage.
      *
      * @param initial - Whether this is the first initialization
      * @returns Promise that resolves when initialization is complete
@@ -16448,31 +16595,36 @@ type TPersistBreakevenInstanceCtor = new (symbol: string, strategyName: Strategy
  * Persistence utility class for breakeven state management.
  *
  * Handles reading and writing breakeven state to disk.
- * Uses memoized PersistBreakevenInstance instances per symbol-strategy pair.
+ * Uses memoized PersistBreakevenInstance instances per (symbol, strategyName, exchangeName) triple.
  *
  * Features:
- * - Atomic file writes via PersistBase.writeValue()
+ * - Atomic file writes via PersistJsonBase.writeValue()
  * - Lazy initialization on first access
  * - Singleton pattern for global access
  * - Custom adapter support via usePersistBreakevenAdapter()
  *
- * File structure:
+ * File structure (one JSON file per signalId inside the context directory):
  * ```
  * ./dump/data/breakeven/
- * ├── BTCUSDT_my-strategy/
- * │   └── state.json        // { "signal-id-1": { reached: true }, ... }
- * └── ETHUSDT_other-strategy/
- *     └── state.json
+ * ├── BTCUSDT_my-strategy_binance/
+ * │   ├── signal-id-1.json   // { "signal-id-1": { reached: true } }
+ * │   └── signal-id-2.json
+ * └── ETHUSDT_other-strategy_binance/
+ *     └── signal-id-3.json
  * ```
  *
  * @example
  * ```typescript
  * // Read breakeven data
- * const breakevenData = await PersistBreakevenAdapter.readBreakevenData("BTCUSDT", "my-strategy");
- * // Returns: { "signal-id": { reached: true }, ... }
+ * const breakevenData = await PersistBreakevenAdapter.readBreakevenData(
+ *   "BTCUSDT", "my-strategy", "signal-id-1", "binance", when
+ * );
+ * // Returns: { "signal-id-1": { reached: true } }
  *
  * // Write breakeven data
- * await PersistBreakevenAdapter.writeBreakevenData(breakevenData, "BTCUSDT", "my-strategy");
+ * await PersistBreakevenAdapter.writeBreakevenData(
+ *   breakevenData, "BTCUSDT", "my-strategy", "signal-id-1", "binance", when
+ * );
  * ```
  */
 declare class PersistBreakevenUtils {
@@ -16542,10 +16694,14 @@ declare class PersistBreakevenUtils {
  * PersistBreakevenAdapter.usePersistBreakevenAdapter(RedisPersist);
  *
  * // Read breakeven data
- * const breakevenData = await PersistBreakevenAdapter.readBreakevenData("BTCUSDT", "my-strategy");
+ * const breakevenData = await PersistBreakevenAdapter.readBreakevenData(
+ *   "BTCUSDT", "my-strategy", "signal-id-1", "binance", when
+ * );
  *
  * // Write breakeven data
- * await PersistBreakevenAdapter.writeBreakevenData(breakevenData, "BTCUSDT", "my-strategy");
+ * await PersistBreakevenAdapter.writeBreakevenData(
+ *   breakevenData, "BTCUSDT", "my-strategy", "signal-id-1", "binance", when
+ * );
  * ```
  */
 declare const PersistBreakevenAdapter: PersistBreakevenUtils;
@@ -16592,6 +16748,24 @@ interface IPersistCandleInstance {
      * @returns Promise that resolves when all writes are complete
      */
     writeCandlesData(candles: CandleData[]): Promise<void>;
+    /**
+     * Stream every cached candle whose open timestamp lies in
+     * `[sinceTimestamp, untilTimestamp)`, in ascending timestamp order.
+     * MUST be an async iterator: the range can span years of 1m candles and
+     * is never materialized as a whole. Gaps are simply not yielded — the
+     * caller (`_checkFsCandles`) detects them from consecutive timestamps.
+     *
+     * @param sinceTimestamp - Inclusive start (open time, ms)
+     * @param untilTimestamp - Exclusive end (open time, ms)
+     * @returns AsyncGenerator yielding cached candles one at a time
+     */
+    listCandlesData(sinceTimestamp: number, untilTimestamp: number): AsyncGenerator<CandleData>;
+    /**
+     * Release any resources held by this instance (open file handles,
+     * connections). Called by PersistCandleUtils on `clear()`, on adapter
+     * switch and on shutdown. Default implementations may treat this as a no-op.
+     */
+    dispose(): void;
 }
 /**
  * Default file-based implementation of IPersistCandleInstance.
@@ -16625,7 +16799,7 @@ declare class PersistCandleInstance implements IPersistCandleInstance {
      */
     constructor(symbol: string, interval: CandleInterval, exchangeName: ExchangeName);
     /**
-     * Initializes the underlying PersistBase storage.
+     * Initializes the underlying PersistJsonBase storage.
      *
      * @param initial - Whether this is the first initialization
      * @returns Promise that resolves when initialization is complete
@@ -16652,6 +16826,118 @@ declare class PersistCandleInstance implements IPersistCandleInstance {
      * @returns Promise that resolves when all writes are complete
      */
     writeCandlesData(candles: CandleData[]): Promise<void>;
+    /**
+     * Streams cached candles in `[sinceTimestamp, untilTimestamp)` by walking the
+     * per-candle files in ascending key order (PersistJsonBase.keys sorts numerically)
+     * and reading one file at a time.
+     *
+     * @param sinceTimestamp - Inclusive start (open time, ms)
+     * @param untilTimestamp - Exclusive end (open time, ms)
+     * @returns AsyncGenerator yielding cached candles one at a time
+     */
+    listCandlesData(sinceTimestamp: number, untilTimestamp: number): AsyncGenerator<CandleData>;
+    /**
+     * No-op: the per-file layout holds no open handles between calls.
+     */
+    dispose(): void;
+}
+/**
+ * Default (JSONL) implementation of IPersistCandleInstance.
+ *
+ * One journal per (exchangeName, symbol, interval) at
+ * `./dump/data/candle/<exchangeName>/<symbol>/<interval>.jsonl`, one candle per
+ * line. Candles are immutable and keyed by open timestamp, which makes them the
+ * ideal append-only payload: a timestamp is written once, never rewritten.
+ *
+ * Features:
+ * - `waitForInit` streams the journal once; RAM holds `timestamp -> byte range`
+ *   plus an ascending timestamp array for ordered range listings — never the
+ *   candles themselves
+ * - The append stream opened at init stays open for the instance lifetime;
+ *   `writeCandlesData` skips incomplete candles (closeTime > now) and known
+ *   timestamps, then appends the rest as one chunk
+ * - `readCandlesData` resolves the whole window from the index first (null on
+ *   ANY missing timestamp, so the caller refetches) and then reads the records
+ *   with coalesced offset reads — a contiguous 1000-candle window is one syscall
+ * - `listCandlesData` yields candles in ascending order, batch by batch, so a
+ *   multi-year range never sits in memory at once
+ * - Nothing is deleted from the journal; an unreadable line is reported and
+ *   treated as a cache miss for its timestamp
+ *
+ * @example
+ * ```typescript
+ * const instance = new PersistCandleJsonlInstance("BTCUSDT", "1m", "binance");
+ * await instance.waitForInit(true);
+ * await instance.writeCandlesData(candles);
+ * const cached = await instance.readCandlesData(100, since, until);
+ * for await (const candle of instance.listCandlesData(since, until)) { ... }
+ * instance.dispose();
+ * ```
+ */
+declare class PersistCandleJsonlInstance implements IPersistCandleInstance {
+    readonly symbol: string;
+    readonly interval: CandleInterval;
+    readonly exchangeName: ExchangeName;
+    /** Underlying journal scoped to this context */
+    private readonly _storage;
+    /** Cached open timestamps in ascending order: the ordered view of the journal index */
+    private _timestamps;
+    /**
+     * Creates new JSONL candle cache instance.
+     *
+     * @param symbol - Trading pair symbol
+     * @param interval - Candle interval (1m, 5m, 1h, etc.)
+     * @param exchangeName - Exchange identifier
+     */
+    constructor(symbol: string, interval: CandleInterval, exchangeName: ExchangeName);
+    /**
+     * Singleshot initialization: builds the journal index, then derives the
+     * ascending timestamp array from it with one sort.
+     */
+    private readonly _waitForInit;
+    /**
+     * Initializes the journal and the ordered timestamp index.
+     *
+     * @param _initial - Whether this is the first initialization (informational)
+     * @returns Promise that resolves when initialization is complete
+     */
+    waitForInit(_initial: boolean): Promise<void>;
+    /**
+     * Reads cached candles for the requested window. Every expected timestamp
+     * (`sinceTimestamp + i * stepMs`) must be indexed, otherwise null (cache
+     * miss → refetch). The records are then fetched with coalesced offset reads.
+     * An unreadable line emits a warning via errorEmitter and counts as a miss.
+     *
+     * @param limit - Number of candles requested
+     * @param sinceTimestamp - Aligned start timestamp (openTime of first candle)
+     * @param _untilTimestamp - Reserved for API compatibility, unused
+     * @returns Promise resolving to candles in order, or null on cache miss
+     */
+    readCandlesData(limit: number, sinceTimestamp: number, _untilTimestamp: number): Promise<CandleData[] | null>;
+    /**
+     * Appends candles to the journal. Skips incomplete candles (closeTime > now),
+     * timestamps already indexed and duplicates inside the batch, so a fully
+     * closed candle is written exactly once.
+     *
+     * @param candles - Array of candle data to cache
+     * @returns Promise that resolves when the append reached the file
+     */
+    writeCandlesData(candles: CandleData[]): Promise<void>;
+    /**
+     * Streams cached candles in `[sinceTimestamp, untilTimestamp)` in ascending
+     * order. Walks the sorted timestamp array from the lower bound of `since`,
+     * reads JSONL_BASE_LIST_BATCH_SIZE records per coalesced read and yields them
+     * one by one, so only the current batch is ever in memory.
+     *
+     * @param sinceTimestamp - Inclusive start (open time, ms)
+     * @param untilTimestamp - Exclusive end (open time, ms)
+     * @returns AsyncGenerator yielding cached candles one at a time
+     */
+    listCandlesData(sinceTimestamp: number, untilTimestamp: number): AsyncGenerator<CandleData>;
+    /**
+     * Closes the journal handles. The file stays on disk.
+     */
+    dispose(): void;
 }
 /**
  * Constructor type for IPersistCandleInstance.
@@ -16662,17 +16948,23 @@ type TPersistCandleInstanceCtor = new (symbol: string, interval: CandleInterval,
  * Utility class for managing candles cache persistence.
  *
  * Features:
- * - Each candle stored as separate JSON file: ${exchangeName}/${symbol}/${interval}/${timestamp}.json
- * - Cache validation: returns cached data if file count matches requested limit
- * - Automatic cache invalidation and refresh when data is incomplete
- * - Atomic read/write operations
+ * - Default backend is the JSONL journal (PersistCandleJsonlInstance): one
+ *   append-only file per (exchange, symbol, interval) with an in-memory
+ *   `timestamp -> byte range` index. `useJson()` switches to the per-candle
+ *   file layout (PersistCandleInstance), `useJsonl()` switches back
+ * - Memoized instance per (symbol, interval, exchange) triple; instances hold
+ *   open handles, so `clear()` and adapter switches dispose them first
+ * - Cache validation: a window is served only when every expected timestamp
+ *   is present, otherwise null so the caller refetches
+ * - `listCandlesData` streams a cached range in ascending order as an async
+ *   iterator (used by `_checkFsCandles` for alignment and gap checks)
  *
  * Used by ClientExchange for candle data caching.
  */
 declare class PersistCandleUtils {
     /**
      * Constructor used to create per-context candle cache instances.
-     * Replaceable via usePersistCandleAdapter() / useJson() / useDummy().
+     * Replaceable via usePersistCandleAdapter() / useJsonl() / useJson() / useDummy().
      */
     private PersistCandleInstanceCtor;
     /**
@@ -16680,8 +16972,14 @@ declare class PersistCandleUtils {
      */
     private getCandlesStorage;
     /**
+     * Disposes every memoized instance (closes journal handles). Runs before the
+     * memo cache is dropped so no file handle outlives its instance.
+     */
+    private disposeInstances;
+    /**
      * Registers a custom IPersistCandleInstance constructor.
-     * Clears the memoization cache so subsequent calls use the new adapter.
+     * Disposes the current instances and clears the memoization cache so
+     * subsequent calls use the new adapter.
      *
      * @param Ctor - Custom IPersistCandleInstance constructor
      */
@@ -16711,14 +17009,32 @@ declare class PersistCandleUtils {
      */
     writeCandlesData: (candles: CandleData[], symbol: string, interval: CandleInterval, exchangeName: ExchangeName) => Promise<void>;
     /**
-     * Clears the memoized instance cache.
+     * Streams cached candles in `[sinceTimestamp, untilTimestamp)` for the given
+     * context, in ascending order, one candle at a time. The range is never
+     * materialized: a multi-year check walks the cache batch by batch.
+     * Lazily initializes the instance on first access.
+     *
+     * @param symbol - Trading pair symbol
+     * @param interval - Candle interval
+     * @param exchangeName - Exchange identifier
+     * @param sinceTimestamp - Inclusive start (open time, ms)
+     * @param untilTimestamp - Exclusive end (open time, ms)
+     * @returns AsyncGenerator yielding cached candles
+     */
+    listCandlesData(symbol: string, interval: CandleInterval, exchangeName: ExchangeName, sinceTimestamp: number, untilTimestamp: number): AsyncGenerator<CandleData>;
+    /**
+     * Disposes the memoized instances and clears the cache.
      * Call when process.cwd() changes between strategy iterations.
      */
     clear(): void;
     /**
-     * Switches to the default file-based PersistCandleInstance.
+     * Switches to the per-candle file layout (PersistCandleInstance).
      */
     useJson(): void;
+    /**
+     * Switches to the default JSONL journal (PersistCandleJsonlInstance).
+     */
+    useJsonl(): void;
     /**
      * Switches to PersistCandleDummyInstance (always returns null on read, discards writes).
      */
@@ -16737,6 +17053,13 @@ declare class PersistCandleUtils {
  *
  * // Write candles to cache
  * await PersistCandleAdapter.writeCandlesData(candles, "BTCUSDT", "1m", "binance");
+ *
+ * // Walk a cached range without loading it
+ * for await (const candle of PersistCandleAdapter.listCandlesData(
+ *   "BTCUSDT", "1m", "binance", since.getTime(), until.getTime()
+ * )) {
+ *   console.log(candle.timestamp);
+ * }
  * ```
  */
 declare const PersistCandleAdapter: PersistCandleUtils;
@@ -16782,7 +17105,7 @@ interface IPersistStorageInstance {
  *
  * Features:
  * - Each signal stored as separate JSON file keyed by signal.id
- * - Read iterates all keys via PersistBase.keys()
+ * - Read iterates all keys via PersistJsonBase.keys()
  * - Crash-safe via atomic writes
  *
  * @example
@@ -16804,7 +17127,7 @@ declare class PersistStorageInstance implements IPersistStorageInstance {
      */
     constructor(backtest: boolean);
     /**
-     * Initializes the underlying PersistBase storage.
+     * Initializes the underlying PersistJsonBase storage.
      *
      * @param initial - Whether this is the first initialization
      * @returns Promise that resolves when initialization is complete
@@ -16931,13 +17254,19 @@ interface IPersistNotificationInstance {
      * @returns Promise that resolves when all writes are complete
      */
     writeNotificationData(notifications: NotificationData): Promise<void>;
+    /**
+     * Release any resources held by this instance (open file handles,
+     * connections). Called by PersistNotificationUtils on `clear()`, on adapter
+     * switch and on shutdown. Default implementations may treat this as a no-op.
+     */
+    dispose(): void;
 }
 /**
  * Default file-based implementation of IPersistNotificationInstance.
  *
  * Features:
  * - Each notification stored as separate JSON file keyed by id
- * - Read iterates all keys via PersistBase.keys()
+ * - Read iterates all keys via PersistJsonBase.keys()
  * - Crash-safe via atomic writes
  *
  * @example
@@ -16959,7 +17288,7 @@ declare class PersistNotificationInstance implements IPersistNotificationInstanc
      */
     constructor(backtest: boolean);
     /**
-     * Initializes the underlying PersistBase storage.
+     * Initializes the underlying PersistJsonBase storage.
      *
      * @param initial - Whether this is the first initialization
      * @returns Promise that resolves when initialization is complete
@@ -16978,6 +17307,70 @@ declare class PersistNotificationInstance implements IPersistNotificationInstanc
      * @returns Promise that resolves when all writes are complete
      */
     writeNotificationData(notifications: NotificationData): Promise<void>;
+    /**
+     * No-op: the per-file layout holds no open handles between calls.
+     */
+    dispose(): void;
+}
+/**
+ * Default (JSONL) implementation of IPersistNotificationInstance.
+ *
+ * One journal per mode at `./dump/data/notification/<backtest|live>.jsonl`,
+ * one notification per line. Every notification is created with a fresh random
+ * id and never edited afterwards, so the journal is strictly append-only:
+ * `writeNotificationData` receives the consumer's whole window (up to
+ * CC_MAX_NOTIFICATIONS) and appends only the ids not yet indexed.
+ *
+ * `readNotificationData` replays the journal as a stream and returns the
+ * NEWEST `CC_MAX_NOTIFICATIONS` records in file order — the consumer keeps
+ * exactly that window — while the journal stays unbounded and intact for
+ * debugging. `dispose()` of the consumer only empties its in-memory window;
+ * nothing is removed from the journal, exactly like the per-file layout.
+ *
+ * @example
+ * ```typescript
+ * const instance = new PersistNotificationJsonlInstance(false);
+ * await instance.waitForInit(true);
+ * await instance.writeNotificationData(notifications);
+ * const recent = await instance.readNotificationData();
+ * instance.dispose();
+ * ```
+ */
+declare class PersistNotificationJsonlInstance implements IPersistNotificationInstance {
+    readonly backtest: boolean;
+    /** Underlying journal for this mode */
+    private readonly _storage;
+    /**
+     * Creates new JSONL notification persistence instance.
+     *
+     * @param backtest - True for backtest mode storage, false for live mode
+     */
+    constructor(backtest: boolean);
+    /**
+     * Initializes the underlying journal (index, read handle, append stream).
+     *
+     * @param initial - Whether this is the first initialization
+     * @returns Promise that resolves when initialization is complete
+     */
+    waitForInit(initial: boolean): Promise<void>;
+    /**
+     * Streams the journal and returns the newest `CC_MAX_NOTIFICATIONS` records
+     * with the non-serializable fields restored.
+     *
+     * @returns Promise resolving to the tail of the journal in file order
+     */
+    readNotificationData(): Promise<NotificationData>;
+    /**
+     * Appends the notifications whose id is not yet in the journal, as one chunk.
+     *
+     * @param notifications - Notification entries to persist (the consumer's whole window)
+     * @returns Promise that resolves when the append reached the file
+     */
+    writeNotificationData(notifications: NotificationData): Promise<void>;
+    /**
+     * Closes the journal handles. The file stays on disk.
+     */
+    dispose(): void;
 }
 /**
  * Constructor type for IPersistNotificationInstance.
@@ -16991,15 +17384,19 @@ type TPersistNotificationInstanceCtor = new (backtest: boolean) => IPersistNotif
  * - Memoized storage instances
  * - Custom adapter support
  * - Atomic read/write operations for NotificationData
- * - Each notification stored as separate file keyed by id
- * - Crash-safe notification state management
+ * - Default backend is the JSONL journal (PersistNotificationJsonlInstance):
+ *   one append-only `./dump/data/notification/<mode>.jsonl`, new ids appended
+ *   as one chunk, reads return the newest `CC_MAX_NOTIFICATIONS` records.
+ *   `useJson()` switches to one file per notification
+ *   (PersistNotificationInstance), `useJsonl()` switches back
+ * - Instances hold open handles, so `clear()` and adapter switches dispose them first
  *
  * Used by NotificationPersistLiveUtils/NotificationPersistBacktestUtils for persistence.
  */
 declare class PersistNotificationUtils {
     /**
      * Constructor used to create per-mode notification instances.
-     * Replaceable via usePersistNotificationAdapter() / useJson() / useDummy().
+     * Replaceable via usePersistNotificationAdapter() / useJsonl() / useJson() / useDummy().
      */
     private PersistNotificationInstanceCtor;
     /**
@@ -17014,6 +17411,11 @@ declare class PersistNotificationUtils {
      * @param Ctor - Custom IPersistNotificationInstance constructor
      */
     usePersistNotificationAdapter(Ctor: TPersistNotificationInstanceCtor): void;
+    /**
+     * Disposes every memoized instance (closes journal handles). Runs before the
+     * memo cache is dropped so no file handle outlives its instance.
+     */
+    private disposeInstances;
     /**
      * Reads persisted notifications for the given mode.
      * Lazily initializes the instance on first access.
@@ -17038,9 +17440,13 @@ declare class PersistNotificationUtils {
      */
     clear(): void;
     /**
-     * Switches to the default file-based PersistNotificationInstance.
+     * Switches to the per-notification file layout (PersistNotificationInstance).
      */
     useJson(): void;
+    /**
+     * Switches to the default JSONL journal (PersistNotificationJsonlInstance).
+     */
+    useJsonl(): void;
     /**
      * Switches to PersistNotificationDummyInstance (all operations are no-ops).
      */
@@ -17091,13 +17497,19 @@ interface IPersistLogInstance {
      * @returns Promise that resolves when all writes are complete
      */
     writeLogData(entries: LogData): Promise<void>;
+    /**
+     * Release any resources held by this instance (open file handles,
+     * connections). Called by PersistLogUtils on `clear()`, on adapter switch
+     * and on shutdown. Default implementations may treat this as a no-op.
+     */
+    dispose(): void;
 }
 /**
  * Default file-based implementation of IPersistLogInstance.
  *
  * Features:
  * - Each log entry stored as separate JSON file keyed by entry.id
- * - Read iterates all keys via PersistBase.keys()
+ * - Read iterates all keys via PersistJsonBase.keys()
  * - Append-only: existing keys are skipped on write
  * - Crash-safe via atomic writes
  *
@@ -17118,7 +17530,7 @@ declare class PersistLogInstance implements IPersistLogInstance {
      */
     constructor();
     /**
-     * Initializes the underlying PersistBase storage.
+     * Initializes the underlying PersistJsonBase storage.
      *
      * @param initial - Whether this is the first initialization
      * @returns Promise that resolves when initialization is complete
@@ -17138,6 +17550,64 @@ declare class PersistLogInstance implements IPersistLogInstance {
      * @returns Promise that resolves when all writes are complete
      */
     writeLogData(logData: LogData): Promise<void>;
+    /**
+     * No-op: the per-file layout holds no open handles between calls.
+     */
+    dispose(): void;
+}
+/**
+ * Default (JSONL) implementation of IPersistLogInstance.
+ *
+ * One journal at `./dump/data/log/log.jsonl`, one entry per line. Log entries
+ * carry a fresh random id and are never edited, so the journal is strictly
+ * append-only: `writeLogData` receives the consumer's whole buffer (up to
+ * CC_MAX_LOG_LINES entries) and appends only the ids not yet indexed.
+ *
+ * `readLogData` replays the journal as a stream and returns the NEWEST
+ * `CC_MAX_LOG_LINES` entries in file order — the consumer keeps exactly that
+ * window — while the journal itself stays unbounded and intact for debugging.
+ *
+ * @example
+ * ```typescript
+ * const instance = new PersistLogJsonlInstance();
+ * await instance.waitForInit(true);
+ * await instance.writeLogData(entries);
+ * const recent = await instance.readLogData();
+ * instance.dispose();
+ * ```
+ */
+declare class PersistLogJsonlInstance implements IPersistLogInstance {
+    /** Underlying journal for log entries */
+    private readonly _storage;
+    /**
+     * Creates new JSONL log persistence instance.
+     * No context parameters — there is a single global log journal.
+     */
+    constructor();
+    /**
+     * Initializes the underlying journal (index, read handle, append stream).
+     *
+     * @param initial - Whether this is the first initialization
+     * @returns Promise that resolves when initialization is complete
+     */
+    waitForInit(initial: boolean): Promise<void>;
+    /**
+     * Streams the journal and returns the newest `CC_MAX_LOG_LINES` entries.
+     *
+     * @returns Promise resolving to the tail of the log in file order
+     */
+    readLogData(): Promise<LogData>;
+    /**
+     * Appends the entries whose id is not yet in the journal, as one chunk.
+     *
+     * @param logData - Log entries to persist (the consumer's whole buffer)
+     * @returns Promise that resolves when the append reached the file
+     */
+    writeLogData(logData: LogData): Promise<void>;
+    /**
+     * Closes the journal handles. The file stays on disk.
+     */
+    dispose(): void;
 }
 /**
  * Constructor type for IPersistLogInstance.
@@ -17148,18 +17618,20 @@ type TPersistLogInstanceCtor = new () => IPersistLogInstance;
  * Utility class for managing log entry persistence.
  *
  * Features:
- * - Cached storage instance
+ * - Default backend is the JSONL journal (PersistLogJsonlInstance): one
+ *   append-only `./dump/data/log/log.jsonl`, new ids appended as one chunk,
+ *   reads return the newest `CC_MAX_LOG_LINES` entries. `useJson()` switches
+ *   to one file per entry (PersistLogInstance), `useJsonl()` switches back
+ * - Cached singleton instance; it holds open handles, so `clear()` and
+ *   adapter switches dispose it first
  * - Custom adapter support
- * - Atomic read/write operations for LogData
- * - Each log entry stored as separate file keyed by id
- * - Crash-safe log state management
  *
  * Used by LogPersistUtils for log entry persistence.
  */
 declare class PersistLogUtils {
     /**
      * Constructor used to create the global log instance.
-     * Replaceable via usePersistLogAdapter() / useJson() / useDummy().
+     * Replaceable via usePersistLogAdapter() / useJsonl() / useJson() / useDummy().
      */
     private PersistLogInstanceCtor;
     /**
@@ -17201,9 +17673,13 @@ declare class PersistLogUtils {
      */
     clear(): void;
     /**
-     * Switches to the default file-based PersistLogInstance.
+     * Switches to the per-entry file layout (PersistLogInstance).
      */
     useJson(): void;
+    /**
+     * Switches to the default JSONL journal (PersistLogJsonlInstance).
+     */
+    useJsonl(): void;
     /**
      * Switches to PersistLogDummyInstance (all operations are no-ops).
      */
@@ -17266,7 +17742,7 @@ interface IPersistMeasureInstance {
  * Default file-based implementation of IPersistMeasureInstance.
  *
  * Features:
- * - Wraps PersistBase for atomic JSON writes
+ * - Wraps PersistJsonBase for atomic JSON writes
  * - Soft delete via `removed: true` flag
  * - listMeasureData filters out removed entries
  *
@@ -17290,7 +17766,7 @@ declare class PersistMeasureInstance implements IPersistMeasureInstance {
      */
     constructor(bucket: string);
     /**
-     * Initializes the underlying PersistBase storage.
+     * Initializes the underlying PersistJsonBase storage.
      *
      * @param initial - Whether this is the first initialization
      * @returns Promise that resolves when initialization is complete
@@ -17466,7 +17942,7 @@ interface IPersistIntervalInstance {
  * Default file-based implementation of IPersistIntervalInstance.
  *
  * Features:
- * - Wraps PersistBase for atomic JSON writes
+ * - Wraps PersistJsonBase for atomic JSON writes
  * - Soft delete via `removed: true` flag
  * - listIntervalData filters out removed markers
  *
@@ -17474,7 +17950,7 @@ interface IPersistIntervalInstance {
  * ```typescript
  * const instance = new PersistIntervalInstance("my-interval-bucket");
  * await instance.waitForInit(true);
- * await instance.writeIntervalData({ id: "x", data: {}, removed: false }, "key1");
+ * await instance.writeIntervalData({ id: "x", data: {}, when, removed: false }, "key1");
  * const marker = await instance.readIntervalData("key1");
  * await instance.removeIntervalData("key1");
  * ```
@@ -17490,7 +17966,7 @@ declare class PersistIntervalInstance implements IPersistIntervalInstance {
      */
     constructor(bucket: string);
     /**
-     * Initializes the underlying PersistBase storage.
+     * Initializes the underlying PersistJsonBase storage.
      *
      * @param initial - Whether this is the first initialization
      * @returns Promise that resolves when initialization is complete
@@ -17690,7 +18166,7 @@ interface IPersistMemoryInstance {
  * Default file-based implementation of IPersistMemoryInstance.
  *
  * Features:
- * - Wraps PersistBase for atomic JSON writes
+ * - Wraps PersistJsonBase for atomic JSON writes
  * - Soft delete via `removed: true` flag
  * - listMemoryData filters out removed entries
  * - dispose is a no-op (memo cache is managed by PersistMemoryUtils)
@@ -17699,7 +18175,7 @@ interface IPersistMemoryInstance {
  * ```typescript
  * const instance = new PersistMemoryInstance("signal-1", "context-bucket");
  * await instance.waitForInit(true);
- * await instance.writeMemoryData(entryData, "memory-id-1");
+ * await instance.writeMemoryData(entryData, "memory-id-1", when);
  * const data = await instance.readMemoryData("memory-id-1");
  * ```
  */
@@ -17716,7 +18192,7 @@ declare class PersistMemoryInstance implements IPersistMemoryInstance {
      */
     constructor(signalId: string, bucketName: string);
     /**
-     * Initializes the underlying PersistBase storage.
+     * Initializes the underlying PersistJsonBase storage.
      *
      * @param initial - Whether this is the first initialization
      * @returns Promise that resolves when initialization is complete
@@ -17901,10 +18377,13 @@ declare class PersistMemoryUtils {
  * PersistMemoryAdapter.usePersistMemoryAdapter(RedisPersist);
  *
  * // Write entry
- * await PersistMemoryAdapter.writeMemoryData({ foo: "bar" }, "sig-1", "strategy", "context");
+ * await PersistMemoryAdapter.writeMemoryData(
+ *   { priority: 1, data: { note: "support at 42000" }, removed: false, index: "support 42000", when: when.getTime() },
+ *   "sig-1", "context-bucket", "memory-id-1", when
+ * );
  *
  * // Read entry
- * const data = await PersistMemoryAdapter.readMemoryData("sig-1", "strategy", "context");
+ * const data = await PersistMemoryAdapter.readMemoryData("sig-1", "context-bucket", "memory-id-1");
  * ```
  */
 declare const PersistMemoryAdapter: PersistMemoryUtils;
@@ -17948,15 +18427,15 @@ interface IPersistRecentInstance {
  * Default file-based implementation of IPersistRecentInstance.
  *
  * Features:
- * - Wraps PersistBase for atomic JSON writes
- * - Uses symbol as entity ID within a per-context PersistBase
+ * - Wraps PersistJsonBase for atomic JSON writes
+ * - Uses symbol as entity ID within a per-context PersistJsonBase
  * - Context key includes backtest/live mode and optional frameName
  *
  * @example
  * ```typescript
  * const instance = new PersistRecentInstance("BTCUSDT", "my-strategy", "binance", "frame-1", false);
  * await instance.waitForInit(true);
- * await instance.writeRecentData(publicSignalRow);
+ * await instance.writeRecentData(publicSignalRow, when);
  * const recent = await instance.readRecentData();
  * ```
  */
@@ -17979,7 +18458,7 @@ declare class PersistRecentInstance implements IPersistRecentInstance {
      */
     constructor(symbol: string, strategyName: StrategyName, exchangeName: ExchangeName, frameName: FrameName, backtest: boolean);
     /**
-     * Initializes the underlying PersistBase storage.
+     * Initializes the underlying PersistJsonBase storage.
      *
      * @param initial - Whether this is the first initialization
      * @returns Promise that resolves when initialization is complete
@@ -18138,15 +18617,15 @@ interface IPersistStateInstance {
  * Default file-based implementation of IPersistStateInstance.
  *
  * Features:
- * - Wraps PersistBase for atomic JSON writes
- * - Uses bucketName as entity ID within a per-signal PersistBase
+ * - Wraps PersistJsonBase for atomic JSON writes
+ * - Uses bucketName as entity ID within a per-signal PersistJsonBase
  * - dispose is a no-op (memo cache is managed by PersistStateUtils)
  *
  * @example
  * ```typescript
  * const instance = new PersistStateInstance("signal-1", "counter");
  * await instance.waitForInit(true);
- * await instance.writeStateData({ id: "counter", data: { count: 1 } });
+ * await instance.writeStateData({ id: "counter", data: { count: 1 }, when: when.getTime() }, when);
  * const state = await instance.readStateData();
  * ```
  */
@@ -18163,7 +18642,7 @@ declare class PersistStateInstance implements IPersistStateInstance {
      */
     constructor(signalId: string, bucketName: string);
     /**
-     * Initializes the underlying PersistBase storage.
+     * Initializes the underlying PersistJsonBase storage.
      *
      * @param initial - Whether this is the first initialization
      * @returns Promise that resolves when initialization is complete
@@ -18340,8 +18819,8 @@ interface IPersistBudgetInstance {
  * Default file-based implementation of IPersistBudgetInstance.
  *
  * Features:
- * - Wraps PersistBase for atomic JSON writes
- * - Uses the budget name as entity ID within a per-record PersistBase
+ * - Wraps PersistJsonBase for atomic JSON writes
+ * - Uses the budget name as entity ID within a per-record PersistJsonBase
  * - dispose is a no-op (memo cache is managed by PersistBudgetUtils)
  *
  * Storage layout: ./dump/budget/<strategyName>:<exchangeName>:<frameName>:<backtest|live>/<name>.json
@@ -18360,7 +18839,7 @@ declare class PersistBudgetInstance implements IPersistBudgetInstance {
      */
     constructor(key: BudgetRecordKey, name: string);
     /**
-     * Initializes the underlying PersistBase storage.
+     * Initializes the underlying PersistJsonBase storage.
      *
      * @param initial - Whether this is the first initialization
      * @returns Promise that resolves when initialization is complete
@@ -18530,15 +19009,15 @@ interface IPersistDictionaryInstance {
  * Default file-based implementation of IPersistDictionaryInstance.
  *
  * Features:
- * - Wraps PersistBase for atomic JSON writes
- * - Uses dictionaryName as entity ID within a per-signal PersistBase
+ * - Wraps PersistJsonBase for atomic JSON writes
+ * - Uses dictionaryName as entity ID within a per-signal PersistJsonBase
  * - dispose is a no-op (memo cache is managed by PersistDictionaryUtils)
  *
  * @example
  * ```typescript
  * const instance = new PersistDictionaryInstance("signal-1", "llm");
  * await instance.waitForInit(true);
- * await instance.writeDictionaryData({ id: "signal-1_llm", data: {}, when: 0 });
+ * await instance.writeDictionaryData({ id: "signal-1_llm", data: {}, when: when.getTime() }, when);
  * const dictionary = await instance.readDictionaryData();
  * ```
  */
@@ -18555,7 +19034,7 @@ declare class PersistDictionaryInstance implements IPersistDictionaryInstance {
      */
     constructor(signalId: string, dictionaryName: string);
     /**
-     * Initializes the underlying PersistBase storage.
+     * Initializes the underlying PersistJsonBase storage.
      *
      * @param initial - Whether this is the first initialization
      * @returns Promise that resolves when initialization is complete
@@ -18682,7 +19161,7 @@ type SessionData = {
 };
 /**
  * Per-context session persistence instance interface.
- * Scoped to a specific (strategyName, exchangeName, frameName) triple.
+ * Scoped to a specific (strategyName, exchangeName, frameName, symbol, backtest) tuple.
  *
  * Used by SessionPersistInstance for crash-safe session storage.
  * Custom adapters should implement this interface to override the default
@@ -18720,15 +19199,17 @@ interface IPersistSessionInstance {
  * Default file-based implementation of IPersistSessionInstance.
  *
  * Features:
- * - Wraps PersistBase for atomic JSON writes
- * - Uses frameName as entity ID within a per-strategy/exchange PersistBase
+ * - Wraps PersistJsonBase for atomic JSON writes
+ * - Uses frameName as the PersistJsonBase entity directory under
+ *   ./dump/session/<strategyName>/<exchangeName>/ and `<symbol>_<backtest|live>`
+ *   as the entity ID inside it
  * - dispose is a no-op (memo cache is managed by PersistSessionUtils)
  *
  * @example
  * ```typescript
- * const instance = new PersistSessionInstance("my-strategy", "binance", "frame-1");
+ * const instance = new PersistSessionInstance("my-strategy", "binance", "frame-1", "BTCUSDT", false);
  * await instance.waitForInit(true);
- * await instance.writeSessionData({ id: "frame-1", data: { session: "state" } });
+ * await instance.writeSessionData({ id: "frame-1", data: { session: "state" }, when: when.getTime() }, when);
  * const session = await instance.readSessionData();
  * ```
  */
@@ -18758,7 +19239,7 @@ declare class PersistSessionInstance implements IPersistSessionInstance {
      */
     constructor(strategyName: string, exchangeName: string, frameName: string, symbol: string, backtest: boolean);
     /**
-     * Initializes the underlying PersistBase storage.
+     * Initializes the underlying PersistJsonBase storage.
      *
      * @param initial - Whether this is the first initialization
      * @returns Promise that resolves when initialization is complete
@@ -18792,11 +19273,11 @@ type TPersistSessionInstanceCtor = new (strategyName: string, exchangeName: stri
  * Utility class for managing session persistence.
  *
  * Features:
- * - Memoized storage instances per (strategyName, exchangeName, frameName) key
+ * - Memoized storage instances per (strategyName, exchangeName, frameName, symbol, backtest) key
  * - Custom adapter support
  * - Atomic read/write operations
  *
- * Storage layout: ./dump/session/<strategyName>/<exchangeName>/<frameName>.json
+ * Storage layout: ./dump/session/<strategyName>/<exchangeName>/<frameName>/<symbol>_<backtest|live>.json
  *
  * Used by SessionPersistInstance for crash-safe session persistence.
  */
@@ -51062,4 +51543,4 @@ declare class GeneralUnexpectedError extends Error {
     static fromError(error: object): GeneralUnexpectedError;
 }
 
-export { type AccrualType, ActionBase, type ActivateScheduledCommit, type ActivateScheduledCommitNotification, type ActivePingContract, type AfterEndContract, type AverageBuyCommit, type AverageBuyCommitNotification, BROKER_ORDER_VERDICT, Backtest, type BacktestStatisticsModel, type BeforeStartContract, Breakeven, type BreakevenAvailableNotification, type BreakevenCommit, type BreakevenCommitNotification, type BreakevenContract, type BreakevenData, type BreakevenEvent, type BreakevenStatisticsModel, Broker, type BrokerActivePingPayload, type BrokerAverageBuyPayload, BrokerBase, type BrokerBreakevenPayload, type BrokerIdlePingPayload, type BrokerOrderCheckPayload, type BrokerOrderClosePayload, type BrokerOrderOpenPayload, type BrokerPartialLossPayload, type BrokerPartialProfitPayload, type BrokerPendingClosePayload, type BrokerPendingOpenPayload, type BrokerScheduleCancelledPayload, type BrokerScheduleOpenPayload, type BrokerSchedulePingPayload, type BrokerTrailingStopPayload, type BrokerTrailingTakePayload, Budget, BudgetBacktest, BudgetBacktestAdapter, type BudgetContract, type BudgetData, type BudgetEvent, BudgetLive, BudgetLiveAdapter, BudgetMissingError, BudgetRejectedError, type BudgetStatisticsModel, Cache, type CancelScheduledCommit, type CancelScheduledCommitNotification, type CandleData, type CandleInterval, type ClosePendingCommit, type ClosePendingCommitNotification, type ColumnConfig, type ColumnModel, type CommitPayload, Constant, type CriticalErrorNotification, Cron, type CronCallback, type CronEntry, type CronHandle, Dictionary, DictionaryBacktest, DictionaryBacktestAdapter, type DictionaryData, DictionaryLive, DictionaryLiveAdapter, type DividendCommit, type DividendCommitNotification, type DoneContract, Dump, type EntityId, Exchange, ExecutionContextService, type FrameInterval, GeneralExpectedError, GeneralUnexpectedError, type GlobalConfig, Heat, type HeatmapStatisticsModel, HighestProfit, type HighestProfitContract, type HighestProfitEvent, type HighestProfitStatisticsModel, type IActionSchema, type IActivateScheduledCommitRow, type IAgentLogger, type IAggregatedTradeData, type IAverageBuyDto, type IBidData, type IBreakevenCommitRow, type IBroker, type IBrokerOrderVerdict, type IBudgetInstance, type ICandleData, type ICommitRow, type IDictionaryInstance, type IDividendCommitRow, type IDividendDto, type IDumpContext, type IDumpInstance, type IExchangeSchema, type IFrameSchema, type IHeatmapRow, type ILauncherSchema, type IListenPingIntervalOptions, type ILog, type ILogEntry, type ILogger, type IMCPAverageBuyCommand, type IMCPContext, type IMCPImageMessage, type IMCPMessage, type IMCPPositionCloseCommand, type IMCPPositionOpenCommand, type IMCPSchema, type IMCPSignalNotifyCommand, type IMCPTextMessage, type IMarkdownDumpOptions, type IMemoryInstance, type INotificationUtils, type IOrderBookData, type IPartialCostDto, type IPartialDto, type IPartialLossCommitRow, type IPartialProfitCommitRow, type IPendingSignalDto, type IPersistBase, type IPersistBreakevenInstance, type IPersistBudgetInstance, type IPersistCandleInstance, type IPersistDictionaryInstance, type IPersistIntervalInstance, type IPersistLogInstance, type IPersistMeasureInstance, type IPersistMemoryInstance, type IPersistNotificationInstance, type IPersistPartialInstance, type IPersistRecentInstance, type IPersistRiskInstance, type IPersistScheduleInstance, type IPersistSessionInstance, type IPersistSignalInstance, type IPersistStateInstance, type IPersistStorageInstance, type IPersistStrategyInstance, type IPositionSizeATRParams, type IPositionSizeFixedPercentageParams, type IPositionSizeKellyParams, type IPublicAction, type IPublicCandleData, type IPublicSignalRow, type IRecentUtils, type IReportDumpOptions, type IRiskActivePosition, type IRiskCheckArgs, type IRiskSchema, type IRiskSignalRow, type IRiskValidation, type IRiskValidationFn, type IRiskValidationPayload, type IRuntimeInfo, type IRuntimeRange, type IScheduledSignalCancelRow, type IScheduledSignalRow, type ISessionInstance, type ISignalAccrual, type ISignalDto, type ISignalEntry, type ISignalIntervalDto, type ISignalPartial, type ISignalRow, type ISizingCalculateParams, type ISizingCalculateParamsATR, type ISizingCalculateParamsFixedPercentage, type ISizingCalculateParamsKelly, type ISizingParams, type ISizingParamsATR, type ISizingParamsFixedPercentage, type ISizingParamsKelly, type ISizingSchema, type ISizingSchemaATR, type ISizingSchemaFixedPercentage, type ISizingSchemaKelly, type IStateInstance, type IStorageSignalRow, type IStorageUtils, type IStrategyPnL, type IStrategyResult, type IStrategySchema, type IStrategyTickResult, type IStrategyTickResultActive, type IStrategyTickResultCancelled, type IStrategyTickResultClosed, type IStrategyTickResultIdle, type IStrategyTickResultOpened, type IStrategyTickResultScheduled, type IStrategyTickResultWaiting, type ISweepBest, type ISweepGridAxes, type ISweepGridPoint, type ISweepIdea, type ISweepMetricReport, type ISweepPointReport, type ISweepResult, type ISweepSchema, type ISweepTrack, type ISweepTrade, type ITrailingStopCommitRow, type ITrailingTakeCommitRow, type IWalkerResults, type IWalkerSchema, type IWalkerStrategyResult, type IWorkerSchema, type IdlePingContract, type InfoErrorNotification, type InitialDispatchContract, Interval, type IntervalData, Launcher, Level, Live, type LiveStatisticsModel, Log, type LogData, Lookup, MCP, type MCPMessageId, Markdown, MarkdownFileBase, MarkdownFolderBase, type MarkdownName, MarkdownWriter, MaxDrawdown, type MaxDrawdownContract, type MaxDrawdownEvent, type MaxDrawdownStatisticsModel, type MeasureData, Memory, MemoryBacktest, MemoryBacktestAdapter, type MemoryData, MemoryLive, MemoryLiveAdapter, type MessageModel, type MessageRole, type MessageToolCall, MethodContextService, type MetricStats, Notification, NotificationBacktest, type NotificationData, NotificationLive, type NotificationModel, type OrderCheckContract, type OrderCloseContract, type OrderContinueContract, OrderDeletedError, type OrderFillCloseContract, type OrderFillContract, type OrderFillOpenContract, type OrderOpenContract, type OrderRejectCloseContract, type OrderRejectContract, type OrderRejectOpenContract, OrderRejectedError, type OrderStopContract, type OrderSyncCheckNotification, type OrderSyncCloseNotification, type OrderSyncContract, type OrderSyncOpenNotification, OrderTransientError, Partial$1 as Partial, type PartialData, type PartialEvent, type PartialLossAvailableNotification, type PartialLossCommit, type PartialLossCommitNotification, type PartialLossContract, type PartialProfitAvailableNotification, type PartialProfitCommit, type PartialProfitCommitNotification, type PartialProfitContract, type PartialStatisticsModel, type PauseContract, Performance, type PerformanceContract, type PerformanceMetricType, type PerformanceStatisticsModel, PersistBase, PersistBreakevenAdapter, PersistBreakevenInstance, PersistBudgetAdapter, PersistBudgetInstance, PersistCandleAdapter, PersistCandleInstance, PersistDictionaryAdapter, PersistDictionaryInstance, PersistIntervalAdapter, PersistIntervalInstance, PersistLogAdapter, PersistLogInstance, PersistMeasureAdapter, PersistMeasureInstance, PersistMemoryAdapter, PersistMemoryInstance, PersistNotificationAdapter, PersistNotificationInstance, PersistPartialAdapter, PersistPartialInstance, PersistRecentAdapter, PersistRecentInstance, PersistRiskAdapter, PersistRiskInstance, PersistScheduleAdapter, PersistScheduleInstance, PersistSessionAdapter, PersistSessionInstance, PersistSignalAdapter, PersistSignalInstance, PersistStateAdapter, PersistStateInstance, PersistStorageAdapter, PersistStorageInstance, PersistStrategyAdapter, PersistStrategyInstance, Position, PositionSize, type ProgressBacktestContract, type ProgressWalkerContract, Recent, RecentBacktest, type RecentData, RecentLive, Reflect, Report, ReportBase, type ReportName, ReportWriter, Risk, type RiskContract, type RiskData, type RiskEvent, type RiskRejectionNotification, type RiskStatisticsModel, type RuntimeData, Schedule, type ScheduleData, type ScheduleEventContract, type SchedulePingContract, type ScheduleStatisticsModel, type ScheduledEvent, Session, SessionBacktest, type SessionData, SessionLive, type SignalCancelledNotification, type SignalClosedNotification, type SignalData$1 as SignalData, type SignalEventContract, type SignalInfoContract, type SignalInfoNotification, type SignalInterval, type SignalOpenedNotification, type SignalScheduledNotification, State, StateBacktest, StateBacktestAdapter, type StateData, StateLive, StateLiveAdapter, Storage, StorageBacktest, type StorageData, StorageLive, Strategy, type StrategyActionType, type StrategyCancelReason, type StrategyCloseReason, type StrategyCommitContract, type StrategyData, type StrategyEvent, type StrategyPauseNotification, type StrategyStatisticsModel, type StrategyStatus, Sweep, Sync, type SyncEvent, type SyncStatisticsModel, System, type TBrokerCtor, type TBudgetInstanceCtor, type TDictionaryInstanceCtor, type TDumpInstanceCtor, type TLogCtor, type TMarkdownBase, type TMemoryInstanceCtor, type TNotificationUtilsCtor, type TPersistBase, type TPersistBaseCtor, type TPersistBreakevenInstanceCtor, type TPersistBudgetInstanceCtor, type TPersistCandleInstanceCtor, type TPersistDictionaryInstanceCtor, type TPersistIntervalInstanceCtor, type TPersistLogInstanceCtor, type TPersistMeasureInstanceCtor, type TPersistMemoryInstanceCtor, type TPersistNotificationInstanceCtor, type TPersistPartialInstanceCtor, type TPersistRecentInstanceCtor, type TPersistRiskInstanceCtor, type TPersistScheduleInstanceCtor, type TPersistSessionInstanceCtor, type TPersistSignalInstanceCtor, type TPersistStateInstanceCtor, type TPersistStorageInstanceCtor, type TPersistStrategyInstanceCtor, type TRecentUtilsCtor, type TReportBase, type TSessionInstanceCtor, type TStateInstanceCtor, type TStorageUtilsCtor, type TickEvent, type TrailingStopCommit, type TrailingStopCommitNotification, type TrailingTakeCommit, type TrailingTakeCommitNotification, type ValidationErrorNotification, Walker, type WalkerCompleteContract, type WalkerContract, type WalkerMetric, type SignalData as WalkerSignalData, type WalkerStatisticsModel, Worker, addActionSchema, addExchangeSchema, addFrameSchema, addLauncherSchema, addMCPSchema, addRiskSchema, addSizingSchema, addStrategySchema, addSweepSchema, addWalkerSchema, addWorkerSchema, alignToInterval, beginContext, beginTime, cacheCandles, checkCandles, commitActivateScheduled, commitAverageBuy, commitBreakeven, commitCancelScheduled, commitClosePending, commitCreateSignal, commitCreateStopLoss, commitCreateTakeProfit, commitDividend, commitPartialLoss, commitPartialLossCost, commitPartialProfit, commitPartialProfitCost, commitSignalNotify, commitTrailingStop, commitTrailingStopCost, commitTrailingTake, commitTrailingTakeCost, dumpAgentAnswer, dumpError, dumpJson, dumpMCPStatus, dumpRecord, dumpTable, dumpText, emitters, formatPrice, formatQuantity, get, getAccrualsCost, getActionSchema, getAggregatedTrades, getAveragePrice, getBacktestTimeframe, getBreakeven, getBreakevenPrice, getCandleAnomalyFlags, getCandles, getCandlesFilled, getCandlesSampled, getClosePrice, getColumns, getConfig, getContext, getDate, getDefaultColumns, getDefaultConfig, getEffectivePriceOpen, getExchangeSchema, getFrameSchema, getLatestSignal, getLauncherSchema, getLiquidationPrice, getMCPSchema, getMaxDrawdownDistancePnlCost, getMaxDrawdownDistancePnlPercentage, getMinutesSinceLatestSignalCreated, getMode, getNextCandles, getOrderBook, getPendingSignal, getPositionAccruals, getPositionActiveMinutes, getPositionCountdownMinutes, getPositionDrawdownMinutes, getPositionEffectivePrice, getPositionEntries, getPositionEntryOverlap, getPositionEstimateMinutes, getPositionHighestMaxDrawdownPnlCost, getPositionHighestMaxDrawdownPnlPercentage, getPositionHighestPnlCost, getPositionHighestPnlPercentage, getPositionHighestProfitBreakeven, getPositionHighestProfitDistancePnlCost, getPositionHighestProfitDistancePnlPercentage, getPositionHighestProfitMinutes, getPositionHighestProfitPrice, getPositionHighestProfitTimestamp, getPositionInvestedCost, getPositionInvestedCount, getPositionLevels, getPositionMaxDrawdownMinutes, getPositionMaxDrawdownPnlCost, getPositionMaxDrawdownPnlPercentage, getPositionMaxDrawdownPrice, getPositionMaxDrawdownTimestamp, getPositionPartialOverlap, getPositionPartials, getPositionPnlCost, getPositionPnlPercent, getPositionWaitingMinutes, getPriceScale, getRawCandles, getRemainingCostBasis, getRiskSchema, getRuntimeInfo, getScheduledSignal, getSessionData, getSizingSchema, getStrategyPaused, getStrategySchema, getStrategyStatus, getSweepSchema, getSymbol, getTimestamp, getTotalClosed, getTotalPercentHeld, getWalkerSchema, getWorkerSchema, hasNoPendingSignal, hasNoScheduledSignal, hasTradeContext, holdShutdown, intervalStart, intervalStepMs, investedCostToPercent, backtest as lib, listExchangeSchema, listFrameSchema, listLauncherSchema, listMCPSchema, listMemory, listRiskSchema, listSizingSchema, listStrategySchema, listSweepSchema, listWalkerSchema, listWorkerSchema, listenActivePing, listenActivePingFilter, listenActivePingInterval, listenActivePingOnce, listenActivePingUnique, listenAfterEnd, listenAfterEndFilter, listenAfterEndOnce, listenBacktestProgress, listenBeforeStart, listenBeforeStartFilter, listenBeforeStartOnce, listenBreakevenAvailable, listenBreakevenAvailableFilter, listenBreakevenAvailableOnce, listenBreakevenAvailableUnique, listenBudget, listenBudgetOnce, listenCheck, listenDoneBacktest, listenDoneBacktestFilter, listenDoneBacktestOnce, listenDoneLive, listenDoneLiveFilter, listenDoneLiveOnce, listenDoneWalker, listenDoneWalkerFilter, listenDoneWalkerOnce, listenError, listenExit, listenHighestProfit, listenHighestProfitFilter, listenHighestProfitOnce, listenHighestProfitUnique, listenIdlePing, listenIdlePingFilter, listenIdlePingInterval, listenIdlePingOnce, listenMaxDrawdown, listenMaxDrawdownFilter, listenMaxDrawdownOnce, listenMaxDrawdownUnique, listenOrderContinue, listenOrderFill, listenOrderReject, listenOrderSchedule, listenOrderScheduleUnique, listenOrderStop, listenPartialLossAvailable, listenPartialLossAvailableFilter, listenPartialLossAvailableOnce, listenPartialLossAvailableUnique, listenPartialProfitAvailable, listenPartialProfitAvailableFilter, listenPartialProfitAvailableOnce, listenPartialProfitAvailableUnique, listenPause, listenPauseFilter, listenPauseOnce, listenPerformance, listenRisk, listenRiskFilter, listenRiskOnce, listenSchedulePing, listenSchedulePingFilter, listenSchedulePingInterval, listenSchedulePingOnce, listenSchedulePingUnique, listenShutdown, listenShutdownOnce, listenSignal, listenSignalActive, listenSignalActiveUnique, listenSignalBacktest, listenSignalBacktestActive, listenSignalBacktestActiveUnique, listenSignalBacktestCancelled, listenSignalBacktestCancelledUnique, listenSignalBacktestClosed, listenSignalBacktestClosedUnique, listenSignalBacktestFilter, listenSignalBacktestIdle, listenSignalBacktestOnce, listenSignalBacktestOpened, listenSignalBacktestOpenedUnique, listenSignalBacktestScheduled, listenSignalBacktestScheduledUnique, listenSignalBacktestUnique, listenSignalBacktestWaiting, listenSignalBacktestWaitingUnique, listenSignalCancelled, listenSignalCancelledUnique, listenSignalClosed, listenSignalClosedUnique, listenSignalEvent, listenSignalEventFilter, listenSignalEventOnce, listenSignalEventUnique, listenSignalFilter, listenSignalIdle, listenSignalLive, listenSignalLiveActive, listenSignalLiveActiveUnique, listenSignalLiveCancelled, listenSignalLiveCancelledUnique, listenSignalLiveClosed, listenSignalLiveClosedUnique, listenSignalLiveFilter, listenSignalLiveIdle, listenSignalLiveOnce, listenSignalLiveOpened, listenSignalLiveOpenedUnique, listenSignalLiveScheduled, listenSignalLiveScheduledUnique, listenSignalLiveUnique, listenSignalLiveWaiting, listenSignalLiveWaitingUnique, listenSignalNotify, listenSignalNotifyFilter, listenSignalNotifyOnce, listenSignalNotifyUnique, listenSignalOnce, listenSignalOpened, listenSignalOpenedUnique, listenSignalScheduled, listenSignalScheduledUnique, listenSignalUnique, listenSignalWaiting, listenSignalWaitingUnique, listenStrategyCommit, listenStrategyCommitFilter, listenStrategyCommitOnce, listenStrategyCommitUnique, listenSync, listenValidation, listenWalker, listenWalkerComplete, listenWalkerFilter, listenWalkerOnce, listenWalkerProgress, overrideActionSchema, overrideExchangeSchema, overrideFrameSchema, overrideLauncherSchema, overrideMCPSchema, overrideRiskSchema, overrideSizingSchema, overrideStrategySchema, overrideSweepSchema, overrideWalkerSchema, overrideWorkerSchema, parseArgs, percentDiff, percentToCloseCost, percentValue, readMemory, removeMemory, renderMustache, roundTicks, runInMockContext, searchMemory, set, setColumns, setConfig, setLogger, setPendingSignal, setSessionData, setStrategyPaused, shutdown, slPercentShiftToPrice, slPriceToPercentShift, stopStrategy, toPlainString, toProfitLossDto, tpPercentShiftToPrice, tpPriceToPercentShift, validate, validateCandles, validateCommonSignal, validatePendingSignal, validateScheduledSignal, validateSignal, waitForCandle, waitForDone, waitForReady, warmCandles, writeMemory };
+export { type AccrualType, ActionBase, type ActivateScheduledCommit, type ActivateScheduledCommitNotification, type ActivePingContract, type AfterEndContract, type AverageBuyCommit, type AverageBuyCommitNotification, BROKER_ORDER_VERDICT, Backtest, type BacktestStatisticsModel, type BeforeStartContract, Breakeven, type BreakevenAvailableNotification, type BreakevenCommit, type BreakevenCommitNotification, type BreakevenContract, type BreakevenData, type BreakevenEvent, type BreakevenStatisticsModel, Broker, type BrokerActivePingPayload, type BrokerAverageBuyPayload, BrokerBase, type BrokerBreakevenPayload, type BrokerIdlePingPayload, type BrokerOrderCheckPayload, type BrokerOrderClosePayload, type BrokerOrderOpenPayload, type BrokerPartialLossPayload, type BrokerPartialProfitPayload, type BrokerPendingClosePayload, type BrokerPendingOpenPayload, type BrokerScheduleCancelledPayload, type BrokerScheduleOpenPayload, type BrokerSchedulePingPayload, type BrokerTrailingStopPayload, type BrokerTrailingTakePayload, Budget, BudgetBacktest, BudgetBacktestAdapter, type BudgetContract, type BudgetData, type BudgetEvent, BudgetLive, BudgetLiveAdapter, BudgetMissingError, BudgetRejectedError, type BudgetStatisticsModel, Cache, type CancelScheduledCommit, type CancelScheduledCommitNotification, type CandleData, type CandleInterval, type ClosePendingCommit, type ClosePendingCommitNotification, type ColumnConfig, type ColumnModel, type CommitPayload, Constant, type CriticalErrorNotification, Cron, type CronCallback, type CronEntry, type CronHandle, Dictionary, DictionaryBacktest, DictionaryBacktestAdapter, type DictionaryData, DictionaryLive, DictionaryLiveAdapter, type DividendCommit, type DividendCommitNotification, type DoneContract, Dump, type EntityId, Exchange, ExecutionContextService, type FrameInterval, GeneralExpectedError, GeneralUnexpectedError, type GlobalConfig, Heat, type HeatmapStatisticsModel, HighestProfit, type HighestProfitContract, type HighestProfitEvent, type HighestProfitStatisticsModel, type IActionSchema, type IActivateScheduledCommitRow, type IAgentLogger, type IAggregatedTradeData, type IAverageBuyDto, type IBidData, type IBreakevenCommitRow, type IBroker, type IBrokerOrderVerdict, type IBudgetInstance, type ICandleData, type ICommitRow, type IDictionaryInstance, type IDividendCommitRow, type IDividendDto, type IDumpContext, type IDumpInstance, type IExchangeSchema, type IFrameSchema, type IHeatmapRow, type IJsonlLocation, type ILauncherSchema, type IListenPingIntervalOptions, type ILog, type ILogEntry, type ILogger, type IMCPAverageBuyCommand, type IMCPContext, type IMCPImageMessage, type IMCPMessage, type IMCPPositionCloseCommand, type IMCPPositionOpenCommand, type IMCPSchema, type IMCPSignalNotifyCommand, type IMCPTextMessage, type IMarkdownDumpOptions, type IMemoryInstance, type INotificationUtils, type IOrderBookData, type IPartialCostDto, type IPartialDto, type IPartialLossCommitRow, type IPartialProfitCommitRow, type IPendingSignalDto, type IPersistBase, type IPersistBreakevenInstance, type IPersistBudgetInstance, type IPersistCandleInstance, type IPersistDictionaryInstance, type IPersistIntervalInstance, type IPersistLogInstance, type IPersistMeasureInstance, type IPersistMemoryInstance, type IPersistNotificationInstance, type IPersistPartialInstance, type IPersistRecentInstance, type IPersistRiskInstance, type IPersistScheduleInstance, type IPersistSessionInstance, type IPersistSignalInstance, type IPersistStateInstance, type IPersistStorageInstance, type IPersistStrategyInstance, type IPositionSizeATRParams, type IPositionSizeFixedPercentageParams, type IPositionSizeKellyParams, type IPublicAction, type IPublicCandleData, type IPublicSignalRow, type IRecentUtils, type IReportDumpOptions, type IRiskActivePosition, type IRiskCheckArgs, type IRiskSchema, type IRiskSignalRow, type IRiskValidation, type IRiskValidationFn, type IRiskValidationPayload, type IRuntimeInfo, type IRuntimeRange, type IScheduledSignalCancelRow, type IScheduledSignalRow, type ISessionInstance, type ISignalAccrual, type ISignalDto, type ISignalEntry, type ISignalIntervalDto, type ISignalPartial, type ISignalRow, type ISizingCalculateParams, type ISizingCalculateParamsATR, type ISizingCalculateParamsFixedPercentage, type ISizingCalculateParamsKelly, type ISizingParams, type ISizingParamsATR, type ISizingParamsFixedPercentage, type ISizingParamsKelly, type ISizingSchema, type ISizingSchemaATR, type ISizingSchemaFixedPercentage, type ISizingSchemaKelly, type IStateInstance, type IStorageSignalRow, type IStorageUtils, type IStrategyPnL, type IStrategyResult, type IStrategySchema, type IStrategyTickResult, type IStrategyTickResultActive, type IStrategyTickResultCancelled, type IStrategyTickResultClosed, type IStrategyTickResultIdle, type IStrategyTickResultOpened, type IStrategyTickResultScheduled, type IStrategyTickResultWaiting, type ISweepBest, type ISweepGridAxes, type ISweepGridPoint, type ISweepIdea, type ISweepMetricReport, type ISweepPointReport, type ISweepResult, type ISweepSchema, type ISweepTrack, type ISweepTrade, type ITrailingStopCommitRow, type ITrailingTakeCommitRow, type IWalkerResults, type IWalkerSchema, type IWalkerStrategyResult, type IWorkerSchema, type IdlePingContract, type InfoErrorNotification, type InitialDispatchContract, Interval, type IntervalData, Launcher, Level, Live, type LiveStatisticsModel, Log, type LogData, Lookup, MCP, type MCPMessageId, Markdown, MarkdownFileBase, MarkdownFolderBase, type MarkdownName, MarkdownWriter, MaxDrawdown, type MaxDrawdownContract, type MaxDrawdownEvent, type MaxDrawdownStatisticsModel, type MeasureData, Memory, MemoryBacktest, MemoryBacktestAdapter, type MemoryData, MemoryLive, MemoryLiveAdapter, type MessageModel, type MessageRole, type MessageToolCall, MethodContextService, type MetricStats, Notification, NotificationBacktest, type NotificationData, NotificationLive, type NotificationModel, type OrderCheckContract, type OrderCloseContract, type OrderContinueContract, OrderDeletedError, type OrderFillCloseContract, type OrderFillContract, type OrderFillOpenContract, type OrderOpenContract, type OrderRejectCloseContract, type OrderRejectContract, type OrderRejectOpenContract, OrderRejectedError, type OrderStopContract, type OrderSyncCheckNotification, type OrderSyncCloseNotification, type OrderSyncContract, type OrderSyncOpenNotification, OrderTransientError, Partial$1 as Partial, type PartialData, type PartialEvent, type PartialLossAvailableNotification, type PartialLossCommit, type PartialLossCommitNotification, type PartialLossContract, type PartialProfitAvailableNotification, type PartialProfitCommit, type PartialProfitCommitNotification, type PartialProfitContract, type PartialStatisticsModel, type PauseContract, Performance, type PerformanceContract, type PerformanceMetricType, type PerformanceStatisticsModel, PersistBreakevenAdapter, PersistBreakevenInstance, PersistBudgetAdapter, PersistBudgetInstance, PersistCandleAdapter, PersistCandleInstance, PersistCandleJsonlInstance, PersistDictionaryAdapter, PersistDictionaryInstance, PersistIntervalAdapter, PersistIntervalInstance, PersistJsonBase, PersistJsonlBase, PersistLogAdapter, PersistLogInstance, PersistLogJsonlInstance, PersistMeasureAdapter, PersistMeasureInstance, PersistMemoryAdapter, PersistMemoryInstance, PersistNotificationAdapter, PersistNotificationInstance, PersistNotificationJsonlInstance, PersistPartialAdapter, PersistPartialInstance, PersistRecentAdapter, PersistRecentInstance, PersistRiskAdapter, PersistRiskInstance, PersistScheduleAdapter, PersistScheduleInstance, PersistSessionAdapter, PersistSessionInstance, PersistSignalAdapter, PersistSignalInstance, PersistStateAdapter, PersistStateInstance, PersistStorageAdapter, PersistStorageInstance, PersistStrategyAdapter, PersistStrategyInstance, Position, PositionSize, type ProgressBacktestContract, type ProgressWalkerContract, Recent, RecentBacktest, type RecentData, RecentLive, Reflect, Report, ReportBase, type ReportName, ReportWriter, Risk, type RiskContract, type RiskData, type RiskEvent, type RiskRejectionNotification, type RiskStatisticsModel, type RuntimeData, Schedule, type ScheduleData, type ScheduleEventContract, type SchedulePingContract, type ScheduleStatisticsModel, type ScheduledEvent, Session, SessionBacktest, type SessionData, SessionLive, type SignalCancelledNotification, type SignalClosedNotification, type SignalData$1 as SignalData, type SignalEventContract, type SignalInfoContract, type SignalInfoNotification, type SignalInterval, type SignalOpenedNotification, type SignalScheduledNotification, State, StateBacktest, StateBacktestAdapter, type StateData, StateLive, StateLiveAdapter, Storage, StorageBacktest, type StorageData, StorageLive, Strategy, type StrategyActionType, type StrategyCancelReason, type StrategyCloseReason, type StrategyCommitContract, type StrategyData, type StrategyEvent, type StrategyPauseNotification, type StrategyStatisticsModel, type StrategyStatus, Sweep, Sync, type SyncEvent, type SyncStatisticsModel, System, type TBrokerCtor, type TBudgetInstanceCtor, type TDictionaryInstanceCtor, type TDumpInstanceCtor, type TLogCtor, type TMarkdownBase, type TMemoryInstanceCtor, type TNotificationUtilsCtor, type TPersistBaseCtor, type TPersistBreakevenInstanceCtor, type TPersistBudgetInstanceCtor, type TPersistCandleInstanceCtor, type TPersistDictionaryInstanceCtor, type TPersistIntervalInstanceCtor, type TPersistJsonBase, type TPersistJsonlBase, type TPersistLogInstanceCtor, type TPersistMeasureInstanceCtor, type TPersistMemoryInstanceCtor, type TPersistNotificationInstanceCtor, type TPersistPartialInstanceCtor, type TPersistRecentInstanceCtor, type TPersistRiskInstanceCtor, type TPersistScheduleInstanceCtor, type TPersistSessionInstanceCtor, type TPersistSignalInstanceCtor, type TPersistStateInstanceCtor, type TPersistStorageInstanceCtor, type TPersistStrategyInstanceCtor, type TRecentUtilsCtor, type TReportBase, type TSessionInstanceCtor, type TStateInstanceCtor, type TStorageUtilsCtor, type TickEvent, type TrailingStopCommit, type TrailingStopCommitNotification, type TrailingTakeCommit, type TrailingTakeCommitNotification, type ValidationErrorNotification, Walker, type WalkerCompleteContract, type WalkerContract, type WalkerMetric, type SignalData as WalkerSignalData, type WalkerStatisticsModel, Worker, addActionSchema, addExchangeSchema, addFrameSchema, addLauncherSchema, addMCPSchema, addRiskSchema, addSizingSchema, addStrategySchema, addSweepSchema, addWalkerSchema, addWorkerSchema, alignToInterval, beginContext, beginTime, cacheCandles, checkCandles, commitActivateScheduled, commitAverageBuy, commitBreakeven, commitCancelScheduled, commitClosePending, commitCreateSignal, commitCreateStopLoss, commitCreateTakeProfit, commitDividend, commitPartialLoss, commitPartialLossCost, commitPartialProfit, commitPartialProfitCost, commitSignalNotify, commitTrailingStop, commitTrailingStopCost, commitTrailingTake, commitTrailingTakeCost, dumpAgentAnswer, dumpError, dumpJson, dumpMCPStatus, dumpRecord, dumpTable, dumpText, emitters, formatPrice, formatQuantity, get, getAccrualsCost, getActionSchema, getAggregatedTrades, getAveragePrice, getBacktestTimeframe, getBreakeven, getBreakevenPrice, getCandleAnomalyFlags, getCandles, getCandlesFilled, getCandlesSampled, getClosePrice, getColumns, getConfig, getContext, getDate, getDefaultColumns, getDefaultConfig, getEffectivePriceOpen, getExchangeSchema, getFrameSchema, getLatestSignal, getLauncherSchema, getLiquidationPrice, getMCPSchema, getMaxDrawdownDistancePnlCost, getMaxDrawdownDistancePnlPercentage, getMinutesSinceLatestSignalCreated, getMode, getNextCandles, getOrderBook, getPendingSignal, getPositionAccruals, getPositionActiveMinutes, getPositionCountdownMinutes, getPositionDrawdownMinutes, getPositionEffectivePrice, getPositionEntries, getPositionEntryOverlap, getPositionEstimateMinutes, getPositionHighestMaxDrawdownPnlCost, getPositionHighestMaxDrawdownPnlPercentage, getPositionHighestPnlCost, getPositionHighestPnlPercentage, getPositionHighestProfitBreakeven, getPositionHighestProfitDistancePnlCost, getPositionHighestProfitDistancePnlPercentage, getPositionHighestProfitMinutes, getPositionHighestProfitPrice, getPositionHighestProfitTimestamp, getPositionInvestedCost, getPositionInvestedCount, getPositionLevels, getPositionMaxDrawdownMinutes, getPositionMaxDrawdownPnlCost, getPositionMaxDrawdownPnlPercentage, getPositionMaxDrawdownPrice, getPositionMaxDrawdownTimestamp, getPositionPartialOverlap, getPositionPartials, getPositionPnlCost, getPositionPnlPercent, getPositionWaitingMinutes, getPriceScale, getRawCandles, getRemainingCostBasis, getRiskSchema, getRuntimeInfo, getScheduledSignal, getSessionData, getSizingSchema, getStrategyPaused, getStrategySchema, getStrategyStatus, getSweepSchema, getSymbol, getTimestamp, getTotalClosed, getTotalPercentHeld, getWalkerSchema, getWorkerSchema, hasNoPendingSignal, hasNoScheduledSignal, hasTradeContext, holdShutdown, intervalStart, intervalStepMs, investedCostToPercent, backtest as lib, listExchangeSchema, listFrameSchema, listLauncherSchema, listMCPSchema, listMemory, listRiskSchema, listSizingSchema, listStrategySchema, listSweepSchema, listWalkerSchema, listWorkerSchema, listenActivePing, listenActivePingFilter, listenActivePingInterval, listenActivePingOnce, listenActivePingUnique, listenAfterEnd, listenAfterEndFilter, listenAfterEndOnce, listenBacktestProgress, listenBeforeStart, listenBeforeStartFilter, listenBeforeStartOnce, listenBreakevenAvailable, listenBreakevenAvailableFilter, listenBreakevenAvailableOnce, listenBreakevenAvailableUnique, listenBudget, listenBudgetOnce, listenCheck, listenDoneBacktest, listenDoneBacktestFilter, listenDoneBacktestOnce, listenDoneLive, listenDoneLiveFilter, listenDoneLiveOnce, listenDoneWalker, listenDoneWalkerFilter, listenDoneWalkerOnce, listenError, listenExit, listenHighestProfit, listenHighestProfitFilter, listenHighestProfitOnce, listenHighestProfitUnique, listenIdlePing, listenIdlePingFilter, listenIdlePingInterval, listenIdlePingOnce, listenMaxDrawdown, listenMaxDrawdownFilter, listenMaxDrawdownOnce, listenMaxDrawdownUnique, listenOrderContinue, listenOrderFill, listenOrderReject, listenOrderSchedule, listenOrderScheduleUnique, listenOrderStop, listenPartialLossAvailable, listenPartialLossAvailableFilter, listenPartialLossAvailableOnce, listenPartialLossAvailableUnique, listenPartialProfitAvailable, listenPartialProfitAvailableFilter, listenPartialProfitAvailableOnce, listenPartialProfitAvailableUnique, listenPause, listenPauseFilter, listenPauseOnce, listenPerformance, listenRisk, listenRiskFilter, listenRiskOnce, listenSchedulePing, listenSchedulePingFilter, listenSchedulePingInterval, listenSchedulePingOnce, listenSchedulePingUnique, listenShutdown, listenShutdownOnce, listenSignal, listenSignalActive, listenSignalActiveUnique, listenSignalBacktest, listenSignalBacktestActive, listenSignalBacktestActiveUnique, listenSignalBacktestCancelled, listenSignalBacktestCancelledUnique, listenSignalBacktestClosed, listenSignalBacktestClosedUnique, listenSignalBacktestFilter, listenSignalBacktestIdle, listenSignalBacktestOnce, listenSignalBacktestOpened, listenSignalBacktestOpenedUnique, listenSignalBacktestScheduled, listenSignalBacktestScheduledUnique, listenSignalBacktestUnique, listenSignalBacktestWaiting, listenSignalBacktestWaitingUnique, listenSignalCancelled, listenSignalCancelledUnique, listenSignalClosed, listenSignalClosedUnique, listenSignalEvent, listenSignalEventFilter, listenSignalEventOnce, listenSignalEventUnique, listenSignalFilter, listenSignalIdle, listenSignalLive, listenSignalLiveActive, listenSignalLiveActiveUnique, listenSignalLiveCancelled, listenSignalLiveCancelledUnique, listenSignalLiveClosed, listenSignalLiveClosedUnique, listenSignalLiveFilter, listenSignalLiveIdle, listenSignalLiveOnce, listenSignalLiveOpened, listenSignalLiveOpenedUnique, listenSignalLiveScheduled, listenSignalLiveScheduledUnique, listenSignalLiveUnique, listenSignalLiveWaiting, listenSignalLiveWaitingUnique, listenSignalNotify, listenSignalNotifyFilter, listenSignalNotifyOnce, listenSignalNotifyUnique, listenSignalOnce, listenSignalOpened, listenSignalOpenedUnique, listenSignalScheduled, listenSignalScheduledUnique, listenSignalUnique, listenSignalWaiting, listenSignalWaitingUnique, listenStrategyCommit, listenStrategyCommitFilter, listenStrategyCommitOnce, listenStrategyCommitUnique, listenSync, listenValidation, listenWalker, listenWalkerComplete, listenWalkerFilter, listenWalkerOnce, listenWalkerProgress, overrideActionSchema, overrideExchangeSchema, overrideFrameSchema, overrideLauncherSchema, overrideMCPSchema, overrideRiskSchema, overrideSizingSchema, overrideStrategySchema, overrideSweepSchema, overrideWalkerSchema, overrideWorkerSchema, parseArgs, percentDiff, percentToCloseCost, percentValue, readMemory, removeMemory, renderMustache, roundTicks, runInMockContext, searchMemory, set, setColumns, setConfig, setLogger, setPendingSignal, setSessionData, setStrategyPaused, shutdown, slPercentShiftToPrice, slPriceToPercentShift, stopStrategy, toPlainString, toProfitLossDto, tpPercentShiftToPrice, tpPriceToPercentShift, validate, validateCandles, validateCommonSignal, validatePendingSignal, validateScheduledSignal, validateSignal, waitForCandle, waitForDone, waitForReady, warmCandles, writeMemory };

@@ -1,5 +1,3 @@
-import { join } from "path";
-import { opendir, readFile, stat } from "fs/promises";
 import backtest from "../lib";
 import { ExchangeInstance } from "../classes/Exchange";
 import { GLOBAL_CONFIG } from "../config/params";
@@ -153,16 +151,19 @@ const CACHE_CANDLES_FN = retry(
 );
 
 /**
- * Checks cached candle timestamps for correct interval alignment.
- * Reads JSON files directly from persist storage without using abstractions.
+ * Walks every cached candle in `[from, to)` through the persist adapter
+ * (`PersistCandleAdapter.listCandlesData`, an async iterator) and fails on the
+ * first timestamp that is not aligned to the interval or does not follow the
+ * previous cached candle by exactly one step. Unlike `checkCandles`, which
+ * probes the expected window and stops at the first miss, this names the
+ * exact pair of timestamps around a gap. Works with any adapter backend —
+ * JSONL journal, per-candle files or a database — and never touches the
+ * filesystem itself. The range is streamed, so a multi-year check holds one
+ * candle at a time.
  *
  * @param params - Validation parameters
- * @param baseDir - Base directory of candle persist storage (default: "./dump/data/candle")
  */
-export async function _checkFsCandles(
-  params: ICheckCandlesParams, 
-  baseDir = join(process.cwd(), "/dump/data/candle")
-): Promise<void> {
+export async function _checkFsCandles(params: ICheckCandlesParams): Promise<void> {
   const { symbol, exchangeName, interval, from, to } = params;
 
   backtest.loggerService.info(CHECK_FS_CANDLES_METHOD_NAME, params);
@@ -176,61 +177,29 @@ export async function _checkFsCandles(
   }
 
   const stepMs = step * MS_PER_MINUTE;
-  const dir = join(baseDir, exchangeName, symbol, interval);
 
   const fromTs = ALIGN_TO_INTERVAL_FN(from.getTime(), step);
   const toTs = ALIGN_TO_INTERVAL_FN(to.getTime(), step);
+  const expectedCandles = Math.floor((toTs - fromTs) / stepMs);
 
-  try {
-    await stat(dir);
-  } catch {
-    throw new Error(
-      `checkCandles: cache directory not found: ${dir}`,
-    );
-  }
-
-  // Collect only filenames (strings) in range via async iterator — no full readdir in memory
-  const files: string[] = [];
-  for await (const entry of await opendir(dir)) {
-    if (!entry.isFile() || !entry.name.endsWith(".json")) {
-      continue;
-    }
-    const ts = Number(entry.name.replace(".json", ""));
-    if (ts >= fromTs && ts < toTs) {
-      files.push(entry.name);
-    }
-  }
-
-  if (files.length === 0) {
-    throw new Error(
-      `checkCandles: no cached candles in range [${fromTs}, ${toTs}) in ${dir}`,
-    );
-  }
-
-  files.sort();
-
+  let checked = 0;
   let prevTimestamp: number | null = null;
-  let prevName: string | null = null;
 
-  PRINT_PROGRESS_FN(0, files.length, symbol, interval);
+  PRINT_PROGRESS_FN(0, expectedCandles, symbol, interval);
 
-  for (let i = 0; i < files.length; i++) {
-    const filePath = join(dir, files[i]);
-    const raw = await readFile(filePath, "utf-8");
-    let candle: any;
-    try {
-      candle = JSON.parse(raw);
-    } catch {
-      throw new Error(
-        `checkCandles: ${files[i]} contains invalid JSON`,
-      );
-    }
+  for await (const candle of PersistCandleAdapter.listCandlesData(
+    symbol,
+    interval,
+    exchangeName,
+    fromTs,
+    toTs,
+  )) {
     const { timestamp } = candle;
     const aligned = ALIGN_TO_INTERVAL_FN(timestamp, step);
 
     if (timestamp !== aligned) {
       throw new Error(
-        `checkCandles: ${files[i]} timestamp not aligned to ${interval} boundary (actual=${timestamp}, expected=${aligned})`,
+        `checkCandles: candle ${timestamp} not aligned to ${interval} boundary (actual=${timestamp}, expected=${aligned})`,
       );
     }
 
@@ -239,18 +208,24 @@ export async function _checkFsCandles(
 
       if (gap !== stepMs) {
         throw new Error(
-          `checkCandles: gap between ${prevName} and ${files[i]} (actual=${gap}ms, expected=${stepMs}ms)`,
+          `checkCandles: gap between ${prevTimestamp} and ${timestamp} (actual=${gap}ms, expected=${stepMs}ms)`,
         );
       }
     }
 
     prevTimestamp = timestamp;
-    prevName = files[i];
-    PRINT_PROGRESS_FN(i + 1, files.length, symbol, interval);
+    checked += 1;
+    PRINT_PROGRESS_FN(checked, expectedCandles, symbol, interval);
+  }
+
+  if (checked === 0) {
+    throw new Error(
+      `checkCandles: no cached candles in range [${fromTs}, ${toTs}) for ${symbol} ${interval} ${exchangeName}`,
+    );
   }
 
   console.log(
-    `checkCandles: OK ${files.length} candles ${symbol} ${interval}`,
+    `checkCandles: OK ${checked} candles ${symbol} ${interval}`,
   );
 }
 

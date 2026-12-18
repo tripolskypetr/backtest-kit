@@ -18,6 +18,9 @@ export class PersistLogInstance implements IPersistLogInstance {
       await ioc.logDbService.upsert(entry.id, entry);
     }
   }
+  dispose(): void {
+    void 0;
+  }
 }
 
 export default PersistLogInstance;

@@ -7,7 +7,7 @@ const IS_WINDOWS = os.platform() === "win32";
 
 /**
  * Default prefix for temporary files created during atomic writes.
- * Exposed so directory scanners (e.g. PersistBase) can exclude in-flight
+ * Exposed so directory scanners (e.g. PersistJsonBase) can exclude in-flight
  * or leftover temporary files from entity listings.
 */
 export const TMP_FILE_PREFIX = ".tmp-";
@@ -61,10 +61,10 @@ interface Options {
  *   - Writes directly to the target file, syncing data to disk to minimize corruption risk (though not fully atomic).
  *   - Closes the file handle on failure without additional cleanup.
  * - Accepts `options` as an object or a string (interpreted as `encoding`), defaulting to `{ encoding: "utf8", mode: 0o666, tmpPrefix: TMP_FILE_PREFIX }`.
- * Used by the persistence layer (PersistBase.writeValue) so state files are never observed half-written.
+ * Used by the persistence layer (PersistJsonBase.writeValue) so state files are never observed half-written.
  * A crash between the tmp write and the rename can leave a `${tmpPrefix}...` file behind; because the
  * tmp name KEEPS the original extension, directory scanners must exclude TMP_FILE_PREFIX explicitly
- * (PersistBase.keys does) and init should sweep such leftovers.
+ * (PersistJsonBase.keys does) and init should sweep such leftovers.
  *
  * @see {@link https://nodejs.org/api/fs.html#fspromiseswritefilefile-data-options|fs.promises.writeFile} for file writing details.
  * @see {@link https://nodejs.org/api/crypto.html#cryptorandombytessize-callback|crypto.randomBytes} for temporary file naming.

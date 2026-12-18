@@ -1,16 +1,21 @@
 import fs from "fs/promises";
+import { createReadStream, createWriteStream, WriteStream } from "fs";
 import {
   getErrorMessage,
   makeExtendable,
   memoize,
   not,
+  queued,
   retry,
   singleshot,
+  timeout,
   trycatch,
   errorData,
+  TIMEOUT_SYMBOL,
 } from "functools-kit";
-import { join } from "path";
+import { dirname, join } from "path";
 import { writeFileAtomic, TMP_FILE_PREFIX } from "../utils/writeFileAtomic";
+import { intervalStepMs } from "../utils/intervalStepMs";
 import {
   ISignalRow,
   ISignalDto, IPendingSignalDto,
@@ -22,7 +27,7 @@ import {
   IScheduledSignalCancelRow,
   IScheduledSignalActivateRow,
 } from "../interfaces/Strategy.interface";
-import { errorEmitter } from "../config/emitters";
+import { errorEmitter, shutdownEmitter } from "../config/emitters";
 import { GLOBAL_CONFIG } from "../config/params";
 import { IRiskActivePosition, RiskName } from "../interfaces/Risk.interface";
 import { IPartialData } from "../interfaces/Partial.interface";
@@ -37,7 +42,7 @@ import { FrameName } from "../interfaces/Frame.interface";
 /** Logger service injected as DI singleton */
 const LOGGER_SERVICE = new LoggerService();
 
-/** Symbol key for the singleshot waitForInit function on PersistBase instances. */
+/** Symbol key for the singleshot waitForInit function on PersistJsonBase instances. */
 const BASE_WAIT_FOR_INIT_SYMBOL = Symbol("wait-for-init");
 
 // Calculate step in milliseconds for candle close time validation
@@ -127,12 +132,12 @@ const PERSIST_RISK_UTILS_METHOD_NAME_USE_JSON = "PersistRiskUtils.useJson";
 const PERSIST_RISK_UTILS_METHOD_NAME_USE_DUMMY = "PersistRiskUtils.useDummy";
 const PERSIST_RISK_UTILS_METHOD_NAME_CLEAR = "PersistRiskUtils.clear";
 
-const PERSIST_BASE_METHOD_NAME_CTOR = "PersistBase.CTOR";
-const PERSIST_BASE_METHOD_NAME_WAIT_FOR_INIT = "PersistBase.waitForInit";
-const PERSIST_BASE_METHOD_NAME_READ_VALUE = "PersistBase.readValue";
-const PERSIST_BASE_METHOD_NAME_WRITE_VALUE = "PersistBase.writeValue";
-const PERSIST_BASE_METHOD_NAME_HAS_VALUE = "PersistBase.hasValue";
-const PERSIST_BASE_METHOD_NAME_KEYS = "PersistBase.keys";
+const PERSIST_BASE_METHOD_NAME_CTOR = "PersistJsonBase.CTOR";
+const PERSIST_BASE_METHOD_NAME_WAIT_FOR_INIT = "PersistJsonBase.waitForInit";
+const PERSIST_BASE_METHOD_NAME_READ_VALUE = "PersistJsonBase.readValue";
+const PERSIST_BASE_METHOD_NAME_WRITE_VALUE = "PersistJsonBase.writeValue";
+const PERSIST_BASE_METHOD_NAME_HAS_VALUE = "PersistJsonBase.hasValue";
+const PERSIST_BASE_METHOD_NAME_KEYS = "PersistJsonBase.keys";
 
 const PERSIST_STORAGE_UTILS_METHOD_NAME_READ_DATA =
   "PersistStorageUtils.readStorageData";
@@ -157,6 +162,8 @@ const PERSIST_NOTIFICATION_UTILS_METHOD_NAME_USE_DUMMY =
 const PERSIST_NOTIFICATION_UTILS_METHOD_NAME_CLEAR = "PersistNotificationUtils.clear";
 const PERSIST_NOTIFICATION_UTILS_METHOD_NAME_USE_PERSIST_NOTIFICATION_ADAPTER =
   "PersistNotificationUtils.usePersistNotificationAdapter";
+const PERSIST_NOTIFICATION_UTILS_METHOD_NAME_USE_JSONL =
+  "PersistNotificationUtils.useJsonl";
 
 const PERSIST_LOG_UTILS_METHOD_NAME_READ_DATA =
   "PersistLogUtils.readLogData";
@@ -169,6 +176,7 @@ const PERSIST_LOG_UTILS_METHOD_NAME_USE_DUMMY =
 const PERSIST_LOG_UTILS_METHOD_NAME_USE_PERSIST_LOG_ADAPTER =
   "PersistLogUtils.usePersistLogAdapter";
 const PERSIST_LOG_UTILS_METHOD_NAME_CLEAR = "PersistLogUtils.clear";
+const PERSIST_LOG_UTILS_METHOD_NAME_USE_JSONL = "PersistLogUtils.useJsonl";
 
 const PERSIST_MEASURE_UTILS_METHOD_NAME_READ_DATA =
   "PersistMeasureUtils.readMeasureData";
@@ -202,7 +210,52 @@ const PERSIST_INTERVAL_UTILS_METHOD_NAME_CLEAR = "PersistIntervalUtils.clear";
 const PERSIST_INTERVAL_UTILS_METHOD_NAME_USE_PERSIST_INTERVAL_ADAPTER =
   "PersistIntervalUtils.usePersistIntervalAdapter";
 
+const PERSIST_CANDLE_UTILS_METHOD_NAME_USE_PERSIST_CANDLE_ADAPTER =
+  "PersistCandleUtils.usePersistCandleAdapter";
+const PERSIST_CANDLE_UTILS_METHOD_NAME_READ_DATA =
+  "PersistCandleUtils.readCandlesData";
+const PERSIST_CANDLE_UTILS_METHOD_NAME_WRITE_DATA =
+  "PersistCandleUtils.writeCandlesData";
+const PERSIST_CANDLE_UTILS_METHOD_NAME_LIST_DATA =
+  "PersistCandleUtils.listCandlesData";
+const PERSIST_CANDLE_UTILS_METHOD_NAME_USE_JSON = "PersistCandleUtils.useJson";
+const PERSIST_CANDLE_UTILS_METHOD_NAME_USE_JSONL = "PersistCandleUtils.useJsonl";
+const PERSIST_CANDLE_UTILS_METHOD_NAME_USE_DUMMY = "PersistCandleUtils.useDummy";
 const PERSIST_CANDLE_UTILS_METHOD_NAME_CLEAR = "PersistCandleUtils.clear";
+
+const JSONL_BASE_METHOD_NAME_CTOR = "PersistJsonlBase.CTOR";
+const JSONL_BASE_METHOD_NAME_WAIT_FOR_INIT = "PersistJsonlBase.waitForInit";
+const JSONL_BASE_METHOD_NAME_WAIT_FOR_INIT_FN = "PersistJsonlBase.waitForInitFn";
+const JSONL_BASE_METHOD_NAME_READ_VALUE = "PersistJsonlBase.readValue";
+const JSONL_BASE_METHOD_NAME_READ_MANY = "PersistJsonlBase.readMany";
+const JSONL_BASE_METHOD_NAME_WRITE_VALUES = "PersistJsonlBase.writeValues";
+const JSONL_BASE_METHOD_NAME_ENTRIES = "PersistJsonlBase.entries";
+const JSONL_BASE_METHOD_NAME_DISPOSE = "PersistJsonlBase.dispose";
+
+/** Symbol key for the singleshot waitForInit function on PersistJsonlBase instances. */
+const JSONL_BASE_WAIT_FOR_INIT_SYMBOL = Symbol("jsonl-wait-for-init");
+
+/** Symbol key for the queued, timeout-protected append function on PersistJsonlBase instances. */
+const JSONL_BASE_WRITE_SYMBOL = Symbol("jsonl-write");
+
+/** Chunk size of the init scan read stream: 1 MiB keeps the syscall count low on multi-GB journals. */
+const JSONL_BASE_READ_HIGH_WATER_MARK = 1024 * 1024;
+
+/** Upper bound for one append to the journal before it is reported as a stuck disk. */
+const JSONL_BASE_WRITE_TIMEOUT_MS = 15_000;
+
+/**
+ * Gap (bytes) between two requested records that is still read in ONE syscall:
+ * neighbouring candles are adjacent on disk, so a 1000-candle window becomes a
+ * single read instead of a thousand.
+ */
+const JSONL_BASE_READ_COALESCE_GAP = 16 * 1024;
+
+/** Records per batch when a range listing is materialized from the index. */
+const JSONL_BASE_LIST_BATCH_SIZE = 1_000;
+
+/** ASCII code of the line feed that terminates every JSONL record. */
+const JSONL_NEWLINE_BYTE = 0x0a;
 
 const PERSIST_MEMORY_UTILS_METHOD_NAME_USE_PERSIST_MEMORY_ADAPTER =
   "PersistMemoryUtils.usePersistMemoryAdapter";
@@ -303,7 +356,7 @@ const PERSIST_RECENT_UTILS_METHOD_NAME_USE_JSON = "PersistRecentUtils.useJson";
 const PERSIST_RECENT_UTILS_METHOD_NAME_USE_DUMMY = "PersistRecentUtils.useDummy";
 const PERSIST_RECENT_UTILS_METHOD_NAME_CLEAR = "PersistRecentUtils.clear";
 
-const BASE_WAIT_FOR_INIT_FN_METHOD_NAME = "PersistBase.waitForInitFn";
+const BASE_WAIT_FOR_INIT_FN_METHOD_NAME = "PersistJsonBase.waitForInitFn";
 
 const BASE_UNLINK_RETRY_COUNT = 5;
 
@@ -341,12 +394,12 @@ export type IntervalData = {
 };
 
 /**
- * Type helper for PersistBase instance.
+ * Type helper for PersistJsonBase instance.
  */
-export type TPersistBase = InstanceType<typeof PersistBase>;
+export type TPersistJsonBase = InstanceType<typeof PersistJsonBase>;
 
 /**
- * Constructor type for PersistBase.
+ * Constructor type for PersistJsonBase.
  * Used for custom persistence adapters.
  */
 export type TPersistBaseCtor<
@@ -371,7 +424,7 @@ export interface IEntity {}
  *
  * Architecture:
  * - IPersistBase: Public API for custom adapters (5 methods: waitForInit, readValue, hasValue, writeValue, keys)
- * - PersistBase: Default implementation with keys() method for validation and iteration
+ * - PersistJsonBase: Default implementation with keys() method for validation and iteration
  * - TPersistBaseCtor: Constructor type requiring IPersistBase
  */
 export interface IPersistBase<Entity extends IEntity | null = IEntity> {
@@ -422,7 +475,7 @@ export interface IPersistBase<Entity extends IEntity | null = IEntity> {
   keys(): AsyncGenerator<EntityId>;
 }
 
-const BASE_WAIT_FOR_INIT_FN = async (self: TPersistBase): Promise<void> => {
+const BASE_WAIT_FOR_INIT_FN = async (self: TPersistJsonBase): Promise<void> => {
   LOGGER_SERVICE.debug(BASE_WAIT_FOR_INIT_FN_METHOD_NAME, {
     entityName: self.entityName,
     directory: self._directory,
@@ -443,11 +496,11 @@ const BASE_WAIT_FOR_INIT_FN = async (self: TPersistBase): Promise<void> => {
           continue;
         }
         console.error(
-          `backtest-kit PersistBase sweeping stale atomic-write tmp file filePath=${tmpPath} entityName=${self.entityName}`
+          `backtest-kit PersistJsonBase sweeping stale atomic-write tmp file filePath=${tmpPath} entityName=${self.entityName}`
         );
         if (await not(BASE_WAIT_FOR_INIT_UNLINK_FN(tmpPath))) {
           console.error(
-            `backtest-kit PersistBase failed to remove stale tmp file filePath=${tmpPath} entityName=${self.entityName}`
+            `backtest-kit PersistJsonBase failed to remove stale tmp file filePath=${tmpPath} entityName=${self.entityName}`
           );
         }
       }
@@ -461,11 +514,11 @@ const BASE_WAIT_FOR_INIT_FN = async (self: TPersistBase): Promise<void> => {
     } catch {
       const filePath = self._getFilePath(key);
       console.error(
-        `backtest-kit PersistBase found invalid document for filePath=${filePath} entityName=${self.entityName}`
+        `backtest-kit PersistJsonBase found invalid document for filePath=${filePath} entityName=${self.entityName}`
       );
       if (await not(BASE_WAIT_FOR_INIT_UNLINK_FN(filePath))) {
         console.error(
-          `backtest-kit PersistBase failed to remove invalid document for filePath=${filePath} entityName=${self.entityName}`
+          `backtest-kit PersistJsonBase failed to remove invalid document for filePath=${filePath} entityName=${self.entityName}`
         );
       }
     }
@@ -485,7 +538,7 @@ const BASE_WAIT_FOR_INIT_UNLINK_FN = trycatch(
         return true;
       } catch (error) {
         console.error(
-          `backtest-kit PersistBase unlink failed for filePath=${filePath} error=${getErrorMessage(
+          `backtest-kit PersistJsonBase unlink failed for filePath=${filePath} error=${getErrorMessage(
             error
           )}`
         );
@@ -511,13 +564,13 @@ const BASE_WAIT_FOR_INIT_UNLINK_FN = trycatch(
  *
  * @example
  * ```typescript
- * const persist = new PersistBase("my-entity", "./data");
+ * const persist = new PersistJsonBase("my-entity", "./data");
  * await persist.waitForInit(true);
  * await persist.writeValue("key1", { data: "value" });
  * const value = await persist.readValue("key1");
  * ```
  */
-class PersistBase<EntityName extends string = string> implements IPersistBase {
+class PersistJsonBase<EntityName extends string = string> implements IPersistBase {
   /** Computed directory path for entity storage */
   _directory: string;
 
@@ -666,7 +719,7 @@ class PersistBase<EntityName extends string = string> implements IPersistBase {
 }
 
 // @ts-ignore
-PersistBase = makeExtendable(PersistBase);
+PersistJsonBase = makeExtendable(PersistJsonBase);
 
 /**
  * Dummy persist adapter that discards all writes.
@@ -711,6 +764,498 @@ export class PersistDummy implements IPersistBase {
 }
 
 /**
+ * Byte location of one record inside a JSONL journal: `offset` is the first
+ * byte of the line, `length` is the line length WITHOUT the trailing newline.
+ */
+export interface IJsonlLocation {
+  offset: number;
+  length: number;
+}
+
+/**
+ * One physical line of a JSONL file as yielded by JSONL_LINES_FN.
+ */
+interface IJsonlLine {
+  offset: number;
+  length: number;
+  buffer: Buffer;
+}
+
+/**
+ * Streams a JSONL file line by line without loading it into memory.
+ * The chunks are split on the raw line-feed byte, so `offset` and `length`
+ * are exact BYTE positions usable with `FileHandle.read` (readline works on
+ * decoded strings and cannot provide them). An unterminated last line (no
+ * trailing newline — a crash mid-append) is NOT yielded: the caller detects
+ * it by comparing the consumed byte count with the file size.
+ */
+async function* JSONL_LINES_FN(filePath: string): AsyncGenerator<IJsonlLine> {
+  const stream = createReadStream(filePath, {
+    highWaterMark: JSONL_BASE_READ_HIGH_WATER_MARK,
+  });
+  let offset = 0;
+  let pending: Buffer[] = [];
+  let pendingLength = 0;
+  for await (const chunk of stream as AsyncIterable<Buffer>) {
+    let start = 0;
+    while (start < chunk.length) {
+      const newline = chunk.indexOf(JSONL_NEWLINE_BYTE, start);
+      if (newline === -1) {
+        pending.push(chunk.subarray(start));
+        pendingLength += chunk.length - start;
+        break;
+      }
+      const part = chunk.subarray(start, newline);
+      const buffer = pending.length ? Buffer.concat([...pending, part]) : part;
+      const length = pendingLength + part.length;
+      yield { offset, length, buffer };
+      offset += length + 1;
+      pending = [];
+      pendingLength = 0;
+      start = newline + 1;
+    }
+  }
+}
+
+/**
+ * Collects the LAST `limit` records of an async sequence through a ring
+ * buffer: memory stays O(limit) however long the journal is, and the records
+ * come back in their original order. A non-finite limit collects everything.
+ */
+const JSONL_TAIL_FN = async <T>(
+  entries: AsyncIterable<T>,
+  limit: number
+): Promise<T[]> => {
+  if (!Number.isFinite(limit)) {
+    const result: T[] = [];
+    for await (const entry of entries) {
+      result.push(entry);
+    }
+    return result;
+  }
+  if (limit <= 0) {
+    return [];
+  }
+  const ring: T[] = new Array(limit);
+  let total = 0;
+  for await (const entry of entries) {
+    ring[total % limit] = entry;
+    total += 1;
+  }
+  const count = Math.min(total, limit);
+  const result: T[] = new Array(count);
+  for (let i = 0; i < count; i++) {
+    result[i] = ring[(total - count + i) % limit];
+  }
+  return result;
+};
+
+/**
+ * Calls `dispose()` on a memoized persist instance when it has one. Custom
+ * adapters written against the pre-JSONL interfaces (and the in-memory mocks
+ * in the tests) may lack the method, so the call is guarded at runtime.
+ */
+const DISPOSE_INSTANCE_FN = (instance: { dispose?: () => void } | null | undefined): void => {
+  if (!instance || typeof instance.dispose !== "function") {
+    return;
+  }
+  try {
+    instance.dispose();
+  } catch (error) {
+    console.error(
+      `backtest-kit Persist dispose failed error=${getErrorMessage(error)}`
+    );
+  }
+};
+
+const JSONL_BASE_WAIT_FOR_INIT_FN = async (
+  self: PersistJsonlBase<any>
+): Promise<void> => {
+  LOGGER_SERVICE.debug(JSONL_BASE_METHOD_NAME_WAIT_FOR_INIT_FN, {
+    entityName: self.entityName,
+    filePath: self._filePath,
+  });
+  await fs.mkdir(dirname(self._filePath), { recursive: true });
+  {
+    // Create the journal when it is missing; an existing one is never rewritten.
+    const handle = await fs.open(self._filePath, "a");
+    await handle.close();
+  }
+  // Build the in-memory index with ONE streaming pass: only `key -> byte range`
+  // is kept, the records themselves stay on disk until somebody reads them.
+  let consumed = 0;
+  for await (const { offset, length, buffer } of JSONL_LINES_FN(self._filePath)) {
+    consumed = offset + length + 1;
+    if (!length) {
+      continue;
+    }
+    let key: string;
+    try {
+      key = String(self.keyOf(JSON.parse(buffer.toString("utf8"))));
+    } catch (error) {
+      // The line stays in the journal as debugging evidence; it is just not indexed.
+      console.error(
+        `backtest-kit PersistJsonlBase skipping unreadable line filePath=${self._filePath} offset=${offset} length=${length} error=${getErrorMessage(error)}`
+      );
+      continue;
+    }
+    self._index.set(key, { offset, length });
+  }
+  self._readHandle = await fs.open(self._filePath, "r");
+  const { size } = await fs.stat(self._filePath);
+  self._size = size;
+  if (size > consumed) {
+    // A crash mid-append left an unterminated tail. Nothing is deleted: the
+    // bytes are kept as the debugging record, and when they already form a
+    // complete JSON document they are indexed right away. Only a newline is
+    // appended so the next record starts on its own line instead of gluing
+    // onto the fragment.
+    const tail = Buffer.alloc(size - consumed);
+    await self._readHandle.read(tail, 0, tail.length, consumed);
+    try {
+      const key = String(self.keyOf(JSON.parse(tail.toString("utf8"))));
+      self._index.set(key, { offset: consumed, length: tail.length });
+      console.error(
+        `backtest-kit PersistJsonlBase found unterminated last record filePath=${self._filePath} offset=${consumed} bytes=${tail.length}; indexed it and appended the missing newline`
+      );
+    } catch (error) {
+      console.error(
+        `backtest-kit PersistJsonlBase found unterminated tail filePath=${self._filePath} offset=${consumed} bytes=${tail.length} error=${getErrorMessage(error)}; keeping the bytes and appending a newline`
+      );
+    }
+    await fs.appendFile(self._filePath, "\n");
+    self._size = size + 1;
+  }
+  const stream = createWriteStream(self._filePath, { flags: "a" });
+  stream.on("error", (error: Error) => {
+    self._streamError = error;
+    console.error(
+      `backtest-kit PersistJsonlBase append stream failed filePath=${self._filePath} error=${getErrorMessage(error)}`
+    );
+    errorEmitter.next(error);
+  });
+  self._stream = stream;
+  self._unsubscribeShutdown = shutdownEmitter.subscribe(() => self.dispose());
+};
+
+/**
+ * Base class for append-only JSONL persistence: one journal file per entity,
+ * one JSON document per line, never rewritten.
+ *
+ * Features:
+ * - `waitForInit` streams the journal once and keeps only `key -> byte range`
+ *   in memory, so multi-GB files cost RAM proportional to the record count,
+ *   not the file size
+ * - A single append stream (`flags: "a"`) stays open for the instance lifetime;
+ *   appends are serialized through a queue and resolve only after the bytes
+ *   reached the file descriptor, so a key found in the index is always readable
+ * - Point reads go through one persistent read handle by offset; neighbouring
+ *   records are coalesced into one syscall
+ * - `entries()` replays the whole journal as an async iterator for consumers
+ *   that need everything (or its tail) without holding the file in memory
+ * - Nothing is ever deleted or compacted: a record written twice simply has two
+ *   lines and the LAST one wins; unreadable lines and crash fragments are kept
+ *   and reported, which makes the journal the debugging record of the process
+ *
+ * Suited for write-once keys (candles, log entries, notifications). Adapters
+ * that rewrite the same key many times (positions updated every tick, soft
+ * deletes) keep the per-key `PersistJsonBase` layout instead.
+ *
+ * @example
+ * ```typescript
+ * const journal = new PersistJsonlBase<ICandleData>("binance/BTCUSDT/1m", "./dump/data/candle", (c) => String(c.timestamp));
+ * await journal.waitForInit(true);
+ * await journal.writeValues(candles);
+ * const [first] = await journal.readMany([String(candles[0].timestamp)]);
+ * for await (const candle of journal.entries()) { ... }
+ * journal.dispose();
+ * ```
+ */
+class PersistJsonlBase<T extends object = object> {
+  /** Absolute or cwd-relative path of the journal file */
+  readonly _filePath: string;
+
+  /** `key -> byte range` of the LAST line written for that key */
+  readonly _index = new Map<string, IJsonlLocation>();
+
+  /** Current journal length in bytes; the offset the next append lands at */
+  _size = 0;
+
+  /** Persistent read handle for offset reads, null until initialized or after dispose */
+  _readHandle: fs.FileHandle | null = null;
+
+  /** Append stream, null until initialized or after dispose */
+  _stream: WriteStream | null = null;
+
+  /** First stream error; every later append fails fast with it */
+  _streamError: Error | null = null;
+
+  /** Unsubscribe handle of the shutdownEmitter subscription */
+  _unsubscribeShutdown: (() => void) | null = null;
+
+  /**
+   * Creates a new JSONL journal.
+   *
+   * @param entityName - Journal name, may contain `/` to nest directories
+   * @param baseDir - Base directory; the journal lives at `<baseDir>/<entityName>.jsonl`
+   * @param keyOf - Extracts the index key from a record
+   */
+  constructor(
+    readonly entityName: string,
+    readonly baseDir: string,
+    readonly keyOf: (row: T) => string
+  ) {
+    LOGGER_SERVICE.debug(JSONL_BASE_METHOD_NAME_CTOR, {
+      entityName: this.entityName,
+      baseDir,
+    });
+    this._filePath = join(this.baseDir, `${this.entityName}.jsonl`);
+  }
+
+  [JSONL_BASE_WAIT_FOR_INIT_SYMBOL] = singleshot(
+    async (): Promise<void> => await JSONL_BASE_WAIT_FOR_INIT_FN(this)
+  );
+
+  /**
+   * Queued, timeout-protected append. The byte range is reserved BEFORE the
+   * write is issued: the stream preserves write order, so an append that
+   * starts after a timeout here still lands behind these bytes and the
+   * reserved offsets stay exact. The index is updated only after the bytes
+   * reached the file descriptor, so a reader that finds the key is
+   * guaranteed to see the record.
+   */
+  [JSONL_BASE_WRITE_SYMBOL] = queued(
+    timeout(async (rows: T[]): Promise<void> => {
+      if (this._streamError) {
+        throw this._streamError;
+      }
+      if (!this._stream) {
+        throw new Error(
+          `PersistJsonlBase ${this.entityName} is not initialized or already disposed`
+        );
+      }
+      const locations: Array<[string, IJsonlLocation]> = [];
+      let chunk = "";
+      let offset = this._size;
+      for (const row of rows) {
+        const line = JSON.stringify(row);
+        const length = Buffer.byteLength(line, "utf8");
+        locations.push([String(this.keyOf(row)), { offset, length }]);
+        chunk += line;
+        chunk += "\n";
+        offset += length + 1;
+      }
+      this._size = offset;
+      const stream = this._stream;
+      await new Promise<void>((resolve, reject) => {
+        stream.write(chunk, (error) => (error ? reject(error) : resolve()));
+      });
+      for (const [key, location] of locations) {
+        this._index.set(key, location);
+      }
+    }, JSONL_BASE_WRITE_TIMEOUT_MS)
+  );
+
+  /**
+   * Initializes the journal: creates the file, builds the index with one
+   * streaming pass, opens the read handle and the append stream.
+   * Uses singleshot so repeated calls are no-ops.
+   *
+   * @param initial - Whether this is the first initialization (informational)
+   */
+  async waitForInit(initial: boolean): Promise<void> {
+    LOGGER_SERVICE.debug(JSONL_BASE_METHOD_NAME_WAIT_FOR_INIT, {
+      entityName: this.entityName,
+      initial,
+    });
+    await this[JSONL_BASE_WAIT_FOR_INIT_SYMBOL]();
+  }
+
+  /**
+   * Whether a record with this key is indexed.
+   */
+  has(key: string): boolean {
+    return this._index.has(key);
+  }
+
+  /**
+   * Indexed keys in journal (insertion) order. Synchronous: the index is in memory.
+   */
+  *keys(): IterableIterator<string> {
+    yield* this._index.keys();
+  }
+
+  /**
+   * Reads one record by key.
+   *
+   * @throws Error if the key is not indexed or the line cannot be read
+   */
+  async readValue(key: string): Promise<T> {
+    LOGGER_SERVICE.debug(JSONL_BASE_METHOD_NAME_READ_VALUE, {
+      entityName: this.entityName,
+      key,
+    });
+    const [row] = await this.readMany([key]);
+    return row;
+  }
+
+  /**
+   * Reads several records by key, in the order of `keys`. Byte ranges are
+   * sorted and neighbours within JSONL_BASE_READ_COALESCE_GAP are fetched
+   * with one syscall, so a contiguous window costs a single read.
+   *
+   * @throws Error if any key is not indexed or a line cannot be read
+   */
+  async readMany(keys: string[]): Promise<T[]> {
+    LOGGER_SERVICE.debug(JSONL_BASE_METHOD_NAME_READ_MANY, {
+      entityName: this.entityName,
+      count: keys.length,
+    });
+    const handle = this._readHandle;
+    if (!handle) {
+      throw new Error(
+        `PersistJsonlBase ${this.entityName} is not initialized or already disposed`
+      );
+    }
+    const order = keys.map((key, index) => {
+      const location = this._index.get(key);
+      if (!location) {
+        throw new Error(`Entity ${this.entityName}:${key} not found`);
+      }
+      return { location, index };
+    });
+    order.sort((a, b) => a.location.offset - b.location.offset);
+    const result: T[] = new Array(keys.length);
+    let i = 0;
+    while (i < order.length) {
+      const start = order[i].location.offset;
+      let end = start + order[i].location.length;
+      let j = i + 1;
+      while (
+        j < order.length &&
+        order[j].location.offset <= end + JSONL_BASE_READ_COALESCE_GAP
+      ) {
+        end = Math.max(end, order[j].location.offset + order[j].location.length);
+        j += 1;
+      }
+      const buffer = Buffer.alloc(end - start);
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, start);
+      if (bytesRead !== buffer.length) {
+        throw new Error(
+          `Failed to read entity ${this.entityName}: short read offset=${start} expected=${buffer.length} actual=${bytesRead}`
+        );
+      }
+      for (let k = i; k < j; k++) {
+        const { location, index } = order[k];
+        const slice = buffer.subarray(
+          location.offset - start,
+          location.offset - start + location.length
+        );
+        try {
+          result[index] = JSON.parse(slice.toString("utf8")) as T;
+        } catch (error) {
+          throw new Error(
+            `Failed to read entity ${this.entityName}:${keys[index]}: ${getErrorMessage(error)}`
+          );
+        }
+      }
+      i = j;
+    }
+    return result;
+  }
+
+  /**
+   * Appends records as one chunk and indexes them once the bytes are on the
+   * file descriptor. Keys that already exist get a NEW line; the index then
+   * points at the newest one and the old line stays in the journal.
+   *
+   * @throws Error if the stream failed, the instance is disposed, or the
+   *   append did not complete within JSONL_BASE_WRITE_TIMEOUT_MS
+   */
+  async writeValues(rows: T[]): Promise<void> {
+    LOGGER_SERVICE.debug(JSONL_BASE_METHOD_NAME_WRITE_VALUES, {
+      entityName: this.entityName,
+      count: rows.length,
+    });
+    if (!rows.length) {
+      return;
+    }
+    const status = await this[JSONL_BASE_WRITE_SYMBOL](rows);
+    if (status === TIMEOUT_SYMBOL) {
+      throw new Error(
+        `Failed to write ${rows.length} entities for ${this.entityName}: timeout after ${JSONL_BASE_WRITE_TIMEOUT_MS}ms filePath=${this._filePath}`
+      );
+    }
+  }
+
+  /**
+   * Appends one record. See writeValues.
+   */
+  async writeValue(row: T): Promise<void> {
+    await this.writeValues([row]);
+  }
+
+  /**
+   * Replays every readable record of the journal in file order as an async
+   * iterator. Duplicated keys appear as many times as they were written;
+   * unreadable lines are reported and skipped. The file is streamed, so the
+   * consumer decides how much to keep.
+   */
+  async *entries(): AsyncGenerator<T> {
+    LOGGER_SERVICE.debug(JSONL_BASE_METHOD_NAME_ENTRIES, {
+      entityName: this.entityName,
+    });
+    for await (const { offset, length, buffer } of JSONL_LINES_FN(this._filePath)) {
+      if (!length) {
+        continue;
+      }
+      let row: T;
+      try {
+        row = JSON.parse(buffer.toString("utf8")) as T;
+      } catch (error) {
+        console.error(
+          `backtest-kit PersistJsonlBase skipping unreadable line filePath=${this._filePath} offset=${offset} length=${length} error=${getErrorMessage(error)}`
+        );
+        continue;
+      }
+      yield row;
+    }
+  }
+
+  /**
+   * Ends the append stream and closes the read handle. Called by the owning
+   * Utils on `clear()` / adapter switch and on shutdownEmitter. The journal
+   * on disk is untouched; a new instance re-indexes it.
+   */
+  dispose(): void {
+    LOGGER_SERVICE.debug(JSONL_BASE_METHOD_NAME_DISPOSE, {
+      entityName: this.entityName,
+    });
+    if (this._unsubscribeShutdown) {
+      this._unsubscribeShutdown();
+      this._unsubscribeShutdown = null;
+    }
+    if (this._stream) {
+      this._stream.end();
+      this._stream = null;
+    }
+    if (this._readHandle) {
+      const handle = this._readHandle;
+      this._readHandle = null;
+      handle.close().catch(() => {});
+    }
+  }
+}
+
+// @ts-ignore
+PersistJsonlBase = makeExtendable(PersistJsonlBase);
+
+/**
+ * Type helper for PersistJsonlBase instance.
+ */
+export type TPersistJsonlBase<T extends object = object> = PersistJsonlBase<T>;
+
+/**
  * Per-context signal persistence instance interface.
  * Scoped to a specific (symbol, strategyName, exchangeName) triple.
  *
@@ -746,8 +1291,8 @@ export interface IPersistSignalInstance {
  * Default file-based implementation of IPersistSignalInstance.
  *
  * Features:
- * - Wraps PersistBase for atomic JSON writes
- * - Uses symbol as entity ID within a per-context PersistBase
+ * - Wraps PersistJsonBase for atomic JSON writes
+ * - Uses symbol as entity ID within a per-context PersistJsonBase
  * - Crash-safe via atomic writes
  *
  * @example
@@ -774,15 +1319,15 @@ export class PersistSignalInstance implements IPersistSignalInstance {
     readonly strategyName: StrategyName,
     readonly exchangeName: ExchangeName,
   ) {
-    this._storage = new PersistBase(
+    this._storage = new PersistJsonBase(
       `${symbol}_${strategyName}_${exchangeName}`,
       `./dump/data/signal/`
     );
   }
 
   /**
-   * Initializes the underlying PersistBase storage.
-   * Delegates to PersistBase.waitForInit which uses singleshot.
+   * Initializes the underlying PersistJsonBase storage.
+   * Delegates to PersistJsonBase.waitForInit which uses singleshot.
    *
    * @param initial - Whether this is the first initialization
    * @returns Promise that resolves when initialization is complete
@@ -1046,8 +1591,8 @@ export interface IPersistRiskInstance {
  * Default file-based implementation of IPersistRiskInstance.
  *
  * Features:
- * - Wraps PersistBase for atomic JSON writes
- * - Uses fixed entity ID "positions" within a per-context PersistBase
+ * - Wraps PersistJsonBase for atomic JSON writes
+ * - Uses fixed entity ID "positions" within a per-context PersistJsonBase
  * - Crash-safe via atomic writes
  *
  * @example
@@ -1074,14 +1619,14 @@ export class PersistRiskInstance implements IPersistRiskInstance {
     readonly riskName: RiskName,
     readonly exchangeName: ExchangeName,
   ) {
-    this._storage = new PersistBase(
+    this._storage = new PersistJsonBase(
       `${riskName}_${exchangeName}`,
       `./dump/data/risk/`
     );
   }
 
   /**
-   * Initializes the underlying PersistBase storage.
+   * Initializes the underlying PersistJsonBase storage.
    *
    * @param initial - Whether this is the first initialization
    * @returns Promise that resolves when initialization is complete
@@ -1333,8 +1878,8 @@ export interface IPersistScheduleInstance {
  * Default file-based implementation of IPersistScheduleInstance.
  *
  * Features:
- * - Wraps PersistBase for atomic JSON writes
- * - Uses symbol as entity ID within a per-context PersistBase
+ * - Wraps PersistJsonBase for atomic JSON writes
+ * - Uses symbol as entity ID within a per-context PersistJsonBase
  * - Crash-safe via atomic writes
  *
  * @example
@@ -1361,14 +1906,14 @@ export class PersistScheduleInstance implements IPersistScheduleInstance {
     readonly strategyName: StrategyName,
     readonly exchangeName: ExchangeName,
   ) {
-    this._storage = new PersistBase(
+    this._storage = new PersistJsonBase(
       `${symbol}_${strategyName}_${exchangeName}`,
       `./dump/data/schedule/`
     );
   }
 
   /**
-   * Initializes the underlying PersistBase storage.
+   * Initializes the underlying PersistJsonBase storage.
    *
    * @param initial - Whether this is the first initialization
    * @returns Promise that resolves when initialization is complete
@@ -1723,8 +2268,8 @@ export interface IPersistStrategyInstance {
  * Default file-based implementation of IPersistStrategyInstance.
  *
  * Features:
- * - Wraps PersistBase for atomic JSON writes
- * - Uses fixed entity ID "strategy" within a per-context PersistBase
+ * - Wraps PersistJsonBase for atomic JSON writes
+ * - Uses fixed entity ID "strategy" within a per-context PersistJsonBase
  * - Crash-safe via atomic writes
  *
  * @example
@@ -1753,14 +2298,14 @@ export class PersistStrategyInstance implements IPersistStrategyInstance {
     readonly strategyName: StrategyName,
     readonly exchangeName: ExchangeName,
   ) {
-    this._storage = new PersistBase(
+    this._storage = new PersistJsonBase(
       `${symbol}_${strategyName}_${exchangeName}`,
       `./dump/data/strategy/`
     );
   }
 
   /**
-   * Initializes the underlying PersistBase storage.
+   * Initializes the underlying PersistJsonBase storage.
    *
    * @param initial - Whether this is the first initialization
    * @returns Promise that resolves when initialization is complete
@@ -2038,8 +2583,8 @@ export interface IPersistPartialInstance {
  * Default file-based implementation of IPersistPartialInstance.
  *
  * Features:
- * - Wraps PersistBase for atomic JSON writes
- * - Uses signalId as entity ID within a per-context PersistBase
+ * - Wraps PersistJsonBase for atomic JSON writes
+ * - Uses signalId as entity ID within a per-context PersistJsonBase
  * - Crash-safe via atomic writes
  *
  * @example
@@ -2066,14 +2611,14 @@ export class PersistPartialInstance implements IPersistPartialInstance {
     readonly strategyName: StrategyName,
     readonly exchangeName: ExchangeName,
   ) {
-    this._storage = new PersistBase(
+    this._storage = new PersistJsonBase(
       `${symbol}_${strategyName}_${exchangeName}`,
       `./dump/data/partial/`
     );
   }
 
   /**
-   * Initializes the underlying PersistBase storage.
+   * Initializes the underlying PersistJsonBase storage.
    *
    * @param initial - Whether this is the first initialization
    * @returns Promise that resolves when initialization is complete
@@ -2344,8 +2889,8 @@ export interface IPersistBreakevenInstance {
  * Default file-based implementation of IPersistBreakevenInstance.
  *
  * Features:
- * - Wraps PersistBase for atomic JSON writes
- * - Uses signalId as entity ID within a per-context PersistBase
+ * - Wraps PersistJsonBase for atomic JSON writes
+ * - Uses signalId as entity ID within a per-context PersistJsonBase
  * - Crash-safe via atomic writes
  *
  * @example
@@ -2372,14 +2917,14 @@ export class PersistBreakevenInstance implements IPersistBreakevenInstance {
     readonly strategyName: StrategyName,
     readonly exchangeName: ExchangeName,
   ) {
-    this._storage = new PersistBase(
+    this._storage = new PersistJsonBase(
       `${symbol}_${strategyName}_${exchangeName}`,
       `./dump/data/breakeven/`
     );
   }
 
   /**
-   * Initializes the underlying PersistBase storage.
+   * Initializes the underlying PersistJsonBase storage.
    *
    * @param initial - Whether this is the first initialization
    * @returns Promise that resolves when initialization is complete
@@ -2458,7 +3003,7 @@ export type TPersistBreakevenInstanceCtor = new (
  * Uses memoized PersistBreakevenInstance instances per (symbol, strategyName, exchangeName) triple.
  *
  * Features:
- * - Atomic file writes via PersistBase.writeValue()
+ * - Atomic file writes via PersistJsonBase.writeValue()
  * - Lazy initialization on first access
  * - Singleton pattern for global access
  * - Custom adapter support via usePersistBreakevenAdapter()
@@ -2672,6 +3217,26 @@ export interface IPersistCandleInstance {
    * @returns Promise that resolves when all writes are complete
    */
   writeCandlesData(candles: CandleData[]): Promise<void>;
+
+  /**
+   * Stream every cached candle whose open timestamp lies in
+   * `[sinceTimestamp, untilTimestamp)`, in ascending timestamp order.
+   * MUST be an async iterator: the range can span years of 1m candles and
+   * is never materialized as a whole. Gaps are simply not yielded — the
+   * caller (`_checkFsCandles`) detects them from consecutive timestamps.
+   *
+   * @param sinceTimestamp - Inclusive start (open time, ms)
+   * @param untilTimestamp - Exclusive end (open time, ms)
+   * @returns AsyncGenerator yielding cached candles one at a time
+   */
+  listCandlesData(sinceTimestamp: number, untilTimestamp: number): AsyncGenerator<CandleData>;
+
+  /**
+   * Release any resources held by this instance (open file handles,
+   * connections). Called by PersistCandleUtils on `clear()`, on adapter
+   * switch and on shutdown. Default implementations may treat this as a no-op.
+   */
+  dispose(): void;
 }
 
 /**
@@ -2707,14 +3272,14 @@ export class PersistCandleInstance implements IPersistCandleInstance {
     readonly interval: CandleInterval,
     readonly exchangeName: ExchangeName,
   ) {
-    this._storage = new PersistBase(
+    this._storage = new PersistJsonBase(
       `${exchangeName}/${symbol}/${interval}`,
       `./dump/data/candle/`
     );
   }
 
   /**
-   * Initializes the underlying PersistBase storage.
+   * Initializes the underlying PersistJsonBase storage.
    *
    * @param initial - Whether this is the first initialization
    * @returns Promise that resolves when initialization is complete
@@ -2799,6 +3364,30 @@ export class PersistCandleInstance implements IPersistCandleInstance {
       }
     }
   }
+
+  /**
+   * Streams cached candles in `[sinceTimestamp, untilTimestamp)` by walking the
+   * per-candle files in ascending key order (PersistJsonBase.keys sorts numerically)
+   * and reading one file at a time.
+   *
+   * @param sinceTimestamp - Inclusive start (open time, ms)
+   * @param untilTimestamp - Exclusive end (open time, ms)
+   * @returns AsyncGenerator yielding cached candles one at a time
+   */
+  async *listCandlesData(sinceTimestamp: number, untilTimestamp: number): AsyncGenerator<CandleData> {
+    for await (const key of this._storage.keys()) {
+      const timestamp = Number(key);
+      if (!Number.isFinite(timestamp) || timestamp < sinceTimestamp || timestamp >= untilTimestamp) {
+        continue;
+      }
+      yield await this._storage.readValue(String(key));
+    }
+  }
+
+  /**
+   * No-op: the per-file layout holds no open handles between calls.
+   */
+  dispose(): void { void 0; }
 }
 
 /**
@@ -2826,6 +3415,258 @@ class PersistCandleDummyInstance implements IPersistCandleInstance {
    * @returns Promise that resolves immediately
    */
   async writeCandlesData(_candles: CandleData[]): Promise<void> { void 0; }
+  /**
+   * Empty generator — nothing is cached.
+   * @returns AsyncGenerator that immediately completes
+   */
+  async *listCandlesData(_since: number, _until: number): AsyncGenerator<CandleData> { /* empty */ }
+  /**
+   * No-op dispose.
+   */
+  dispose(): void { void 0; }
+}
+
+/**
+ * Index key of a candle inside the JSONL journal: its open timestamp.
+ */
+const CANDLE_KEY_FN = (candle: CandleData): string => String(candle.timestamp);
+
+/**
+ * Lower bound in an ascending number array: index of the first element that is
+ * not less than `value` (= array length when every element is smaller).
+ */
+const LOWER_BOUND_FN = (sorted: number[], value: number): number => {
+  let low = 0;
+  let high = sorted.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if (sorted[middle] < value) {
+      low = middle + 1;
+    } else {
+      high = middle;
+    }
+  }
+  return low;
+};
+
+/**
+ * Inserts `value` into an ascending number array, keeping it sorted and
+ * duplicate-free. Appending the newest candle is O(1); a backfill that lands
+ * in the middle pays one splice.
+ */
+const INSERT_SORTED_FN = (sorted: number[], value: number): void => {
+  if (!sorted.length || value > sorted[sorted.length - 1]) {
+    sorted.push(value);
+    return;
+  }
+  const position = LOWER_BOUND_FN(sorted, value);
+  if (sorted[position] !== value) {
+    sorted.splice(position, 0, value);
+  }
+};
+
+/**
+ * Default (JSONL) implementation of IPersistCandleInstance.
+ *
+ * One journal per (exchangeName, symbol, interval) at
+ * `./dump/data/candle/<exchangeName>/<symbol>/<interval>.jsonl`, one candle per
+ * line. Candles are immutable and keyed by open timestamp, which makes them the
+ * ideal append-only payload: a timestamp is written once, never rewritten.
+ *
+ * Features:
+ * - `waitForInit` streams the journal once; RAM holds `timestamp -> byte range`
+ *   plus an ascending timestamp array for ordered range listings — never the
+ *   candles themselves
+ * - The append stream opened at init stays open for the instance lifetime;
+ *   `writeCandlesData` skips incomplete candles (closeTime > now) and known
+ *   timestamps, then appends the rest as one chunk
+ * - `readCandlesData` resolves the whole window from the index first (null on
+ *   ANY missing timestamp, so the caller refetches) and then reads the records
+ *   with coalesced offset reads — a contiguous 1000-candle window is one syscall
+ * - `listCandlesData` yields candles in ascending order, batch by batch, so a
+ *   multi-year range never sits in memory at once
+ * - Nothing is deleted from the journal; an unreadable line is reported and
+ *   treated as a cache miss for its timestamp
+ *
+ * @example
+ * ```typescript
+ * const instance = new PersistCandleJsonlInstance("BTCUSDT", "1m", "binance");
+ * await instance.waitForInit(true);
+ * await instance.writeCandlesData(candles);
+ * const cached = await instance.readCandlesData(100, since, until);
+ * for await (const candle of instance.listCandlesData(since, until)) { ... }
+ * instance.dispose();
+ * ```
+ */
+export class PersistCandleJsonlInstance implements IPersistCandleInstance {
+  /** Underlying journal scoped to this context */
+  private readonly _storage: PersistJsonlBase<CandleData>;
+
+  /** Cached open timestamps in ascending order: the ordered view of the journal index */
+  private _timestamps: number[] = [];
+
+  /**
+   * Creates new JSONL candle cache instance.
+   *
+   * @param symbol - Trading pair symbol
+   * @param interval - Candle interval (1m, 5m, 1h, etc.)
+   * @param exchangeName - Exchange identifier
+   */
+  constructor(
+    readonly symbol: string,
+    readonly interval: CandleInterval,
+    readonly exchangeName: ExchangeName,
+  ) {
+    this._storage = new PersistJsonlBase<CandleData>(
+      `${exchangeName}/${symbol}/${interval}`,
+      `./dump/data/candle/`,
+      CANDLE_KEY_FN,
+    );
+  }
+
+  /**
+   * Singleshot initialization: builds the journal index, then derives the
+   * ascending timestamp array from it with one sort.
+   */
+  private readonly _waitForInit = singleshot(async (): Promise<void> => {
+    await this._storage.waitForInit(true);
+    const timestamps: number[] = [];
+    for (const key of this._storage.keys()) {
+      const timestamp = Number(key);
+      if (Number.isFinite(timestamp)) {
+        timestamps.push(timestamp);
+      }
+    }
+    timestamps.sort((a, b) => a - b);
+    this._timestamps = timestamps;
+  });
+
+  /**
+   * Initializes the journal and the ordered timestamp index.
+   *
+   * @param _initial - Whether this is the first initialization (informational)
+   * @returns Promise that resolves when initialization is complete
+   */
+  async waitForInit(_initial: boolean): Promise<void> {
+    await this._waitForInit();
+  }
+
+  /**
+   * Reads cached candles for the requested window. Every expected timestamp
+   * (`sinceTimestamp + i * stepMs`) must be indexed, otherwise null (cache
+   * miss → refetch). The records are then fetched with coalesced offset reads.
+   * An unreadable line emits a warning via errorEmitter and counts as a miss.
+   *
+   * @param limit - Number of candles requested
+   * @param sinceTimestamp - Aligned start timestamp (openTime of first candle)
+   * @param _untilTimestamp - Reserved for API compatibility, unused
+   * @returns Promise resolving to candles in order, or null on cache miss
+   */
+  async readCandlesData(limit: number, sinceTimestamp: number, _untilTimestamp: number): Promise<CandleData[] | null> {
+    const stepMs = intervalStepMs(this.interval);
+    const keys: string[] = [];
+    for (let i = 0; i < limit; i++) {
+      const key = String(sinceTimestamp + i * stepMs);
+      if (!this._storage.has(key)) {
+        return null;
+      }
+      keys.push(key);
+    }
+    try {
+      return await this._storage.readMany(keys);
+    } catch (error) {
+      const message = `PersistCandleJsonlInstance.readCandlesData found invalid candle symbol=${this.symbol} interval=${this.interval} since=${sinceTimestamp} limit=${limit}`;
+      const payload = {
+        error: errorData(error),
+        message: getErrorMessage(error),
+      };
+      LOGGER_SERVICE.warn(message, payload);
+      console.warn(message, payload);
+      errorEmitter.next(error);
+      return null;
+    }
+  }
+
+  /**
+   * Appends candles to the journal. Skips incomplete candles (closeTime > now),
+   * timestamps already indexed and duplicates inside the batch, so a fully
+   * closed candle is written exactly once.
+   *
+   * @param candles - Array of candle data to cache
+   * @returns Promise that resolves when the append reached the file
+   */
+  async writeCandlesData(candles: CandleData[]): Promise<void> {
+    const stepMs = intervalStepMs(this.interval);
+    const now = Date.now();
+    const seen = new Set<string>();
+    const rows: CandleData[] = [];
+    for (const candle of candles) {
+      const candleCloseTime = candle.timestamp + stepMs;
+      if (candleCloseTime > now) {
+        LOGGER_SERVICE.debug(
+          "PersistCandleJsonlInstance.writeCandlesData: skipping incomplete candle",
+          {
+            symbol: this.symbol,
+            interval: this.interval,
+            exchangeName: this.exchangeName,
+            timestamp: candle.timestamp,
+            closeTime: candleCloseTime,
+            now,
+          }
+        );
+        continue;
+      }
+      const key = CANDLE_KEY_FN(candle);
+      if (seen.has(key) || this._storage.has(key)) {
+        continue;
+      }
+      seen.add(key);
+      rows.push(candle);
+    }
+    if (!rows.length) {
+      return;
+    }
+    await this._storage.writeValues(rows);
+    for (const row of rows) {
+      INSERT_SORTED_FN(this._timestamps, row.timestamp);
+    }
+  }
+
+  /**
+   * Streams cached candles in `[sinceTimestamp, untilTimestamp)` in ascending
+   * order. Walks the sorted timestamp array from the lower bound of `since`,
+   * reads JSONL_BASE_LIST_BATCH_SIZE records per coalesced read and yields them
+   * one by one, so only the current batch is ever in memory.
+   *
+   * @param sinceTimestamp - Inclusive start (open time, ms)
+   * @param untilTimestamp - Exclusive end (open time, ms)
+   * @returns AsyncGenerator yielding cached candles one at a time
+   */
+  async *listCandlesData(sinceTimestamp: number, untilTimestamp: number): AsyncGenerator<CandleData> {
+    let position = LOWER_BOUND_FN(this._timestamps, sinceTimestamp);
+    while (position < this._timestamps.length && this._timestamps[position] < untilTimestamp) {
+      const batch: string[] = [];
+      while (
+        batch.length < JSONL_BASE_LIST_BATCH_SIZE &&
+        position < this._timestamps.length &&
+        this._timestamps[position] < untilTimestamp
+      ) {
+        batch.push(String(this._timestamps[position]));
+        position += 1;
+      }
+      const rows = await this._storage.readMany(batch);
+      for (const row of rows) {
+        yield row;
+      }
+    }
+  }
+
+  /**
+   * Closes the journal handles. The file stays on disk.
+   */
+  dispose(): void {
+    this._storage.dispose();
+  }
 }
 
 /**
@@ -2842,19 +3683,25 @@ export type TPersistCandleInstanceCtor = new (
  * Utility class for managing candles cache persistence.
  *
  * Features:
- * - Each candle stored as separate JSON file: ${exchangeName}/${symbol}/${interval}/${timestamp}.json
- * - Cache validation: returns cached data if file count matches requested limit
- * - Automatic cache invalidation and refresh when data is incomplete
- * - Atomic read/write operations
+ * - Default backend is the JSONL journal (PersistCandleJsonlInstance): one
+ *   append-only file per (exchange, symbol, interval) with an in-memory
+ *   `timestamp -> byte range` index. `useJson()` switches to the per-candle
+ *   file layout (PersistCandleInstance), `useJsonl()` switches back
+ * - Memoized instance per (symbol, interval, exchange) triple; instances hold
+ *   open handles, so `clear()` and adapter switches dispose them first
+ * - Cache validation: a window is served only when every expected timestamp
+ *   is present, otherwise null so the caller refetches
+ * - `listCandlesData` streams a cached range in ascending order as an async
+ *   iterator (used by `_checkFsCandles` for alignment and gap checks)
  *
  * Used by ClientExchange for candle data caching.
  */
 export class PersistCandleUtils {
   /**
    * Constructor used to create per-context candle cache instances.
-   * Replaceable via usePersistCandleAdapter() / useJson() / useDummy().
+   * Replaceable via usePersistCandleAdapter() / useJsonl() / useJson() / useDummy().
    */
-  private PersistCandleInstanceCtor: TPersistCandleInstanceCtor = PersistCandleInstance;
+  private PersistCandleInstanceCtor: TPersistCandleInstanceCtor = PersistCandleJsonlInstance;
 
   /**
    * Memoized factory creating one IPersistCandleInstance per (symbol, interval, exchange) triple.
@@ -2871,14 +3718,26 @@ export class PersistCandleUtils {
   );
 
   /**
+   * Disposes every memoized instance (closes journal handles). Runs before the
+   * memo cache is dropped so no file handle outlives its instance.
+   */
+  private disposeInstances(): void {
+    for (const instance of this.getCandlesStorage.values()) {
+      DISPOSE_INSTANCE_FN(instance);
+    }
+  }
+
+  /**
    * Registers a custom IPersistCandleInstance constructor.
-   * Clears the memoization cache so subsequent calls use the new adapter.
+   * Disposes the current instances and clears the memoization cache so
+   * subsequent calls use the new adapter.
    *
    * @param Ctor - Custom IPersistCandleInstance constructor
    */
   public usePersistCandleAdapter(Ctor: TPersistCandleInstanceCtor): void {
-    LOGGER_SERVICE.info("PersistCandleUtils.usePersistCandleAdapter");
+    LOGGER_SERVICE.info(PERSIST_CANDLE_UTILS_METHOD_NAME_USE_PERSIST_CANDLE_ADAPTER);
     this.PersistCandleInstanceCtor = Ctor;
+    this.disposeInstances();
     this.getCandlesStorage.clear();
   }
 
@@ -2902,7 +3761,7 @@ export class PersistCandleUtils {
     sinceTimestamp: number,
     untilTimestamp: number
   ): Promise<CandleData[] | null> => {
-    LOGGER_SERVICE.info("PersistCandleUtils.readCandlesData", {
+    LOGGER_SERVICE.info(PERSIST_CANDLE_UTILS_METHOD_NAME_READ_DATA, {
       symbol,
       interval,
       exchangeName,
@@ -2932,7 +3791,7 @@ export class PersistCandleUtils {
     interval: CandleInterval,
     exchangeName: ExchangeName
   ): Promise<void> => {
-    LOGGER_SERVICE.info("PersistCandleUtils.writeCandlesData", {
+    LOGGER_SERVICE.info(PERSIST_CANDLE_UTILS_METHOD_NAME_WRITE_DATA, {
       symbol,
       interval,
       exchangeName,
@@ -2946,27 +3805,70 @@ export class PersistCandleUtils {
   };
 
   /**
-   * Clears the memoized instance cache.
+   * Streams cached candles in `[sinceTimestamp, untilTimestamp)` for the given
+   * context, in ascending order, one candle at a time. The range is never
+   * materialized: a multi-year check walks the cache batch by batch.
+   * Lazily initializes the instance on first access.
+   *
+   * @param symbol - Trading pair symbol
+   * @param interval - Candle interval
+   * @param exchangeName - Exchange identifier
+   * @param sinceTimestamp - Inclusive start (open time, ms)
+   * @param untilTimestamp - Exclusive end (open time, ms)
+   * @returns AsyncGenerator yielding cached candles
+   */
+  public async *listCandlesData(
+    symbol: string,
+    interval: CandleInterval,
+    exchangeName: ExchangeName,
+    sinceTimestamp: number,
+    untilTimestamp: number
+  ): AsyncGenerator<CandleData> {
+    LOGGER_SERVICE.info(PERSIST_CANDLE_UTILS_METHOD_NAME_LIST_DATA, {
+      symbol,
+      interval,
+      exchangeName,
+      sinceTimestamp,
+      untilTimestamp,
+    });
+    const key = `${symbol}:${interval}:${exchangeName}`;
+    const isInitial = !this.getCandlesStorage.has(key);
+    const instance = this.getCandlesStorage(symbol, interval, exchangeName);
+    await instance.waitForInit(isInitial);
+    yield* instance.listCandlesData(sinceTimestamp, untilTimestamp);
+  }
+
+  /**
+   * Disposes the memoized instances and clears the cache.
    * Call when process.cwd() changes between strategy iterations.
    */
   public clear(): void {
     LOGGER_SERVICE.log(PERSIST_CANDLE_UTILS_METHOD_NAME_CLEAR);
+    this.disposeInstances();
     this.getCandlesStorage.clear();
   }
 
   /**
-   * Switches to the default file-based PersistCandleInstance.
+   * Switches to the per-candle file layout (PersistCandleInstance).
    */
   public useJson() {
-    LOGGER_SERVICE.log("PersistCandleUtils.useJson");
+    LOGGER_SERVICE.log(PERSIST_CANDLE_UTILS_METHOD_NAME_USE_JSON);
     this.usePersistCandleAdapter(PersistCandleInstance);
+  }
+
+  /**
+   * Switches to the default JSONL journal (PersistCandleJsonlInstance).
+   */
+  public useJsonl() {
+    LOGGER_SERVICE.log(PERSIST_CANDLE_UTILS_METHOD_NAME_USE_JSONL);
+    this.usePersistCandleAdapter(PersistCandleJsonlInstance);
   }
 
   /**
    * Switches to PersistCandleDummyInstance (always returns null on read, discards writes).
    */
   public useDummy() {
-    LOGGER_SERVICE.log("PersistCandleUtils.useDummy");
+    LOGGER_SERVICE.log(PERSIST_CANDLE_UTILS_METHOD_NAME_USE_DUMMY);
     this.usePersistCandleAdapter(PersistCandleDummyInstance);
   }
 }
@@ -2984,6 +3886,13 @@ export class PersistCandleUtils {
  *
  * // Write candles to cache
  * await PersistCandleAdapter.writeCandlesData(candles, "BTCUSDT", "1m", "binance");
+ *
+ * // Walk a cached range without loading it
+ * for await (const candle of PersistCandleAdapter.listCandlesData(
+ *   "BTCUSDT", "1m", "binance", since.getTime(), until.getTime()
+ * )) {
+ *   console.log(candle.timestamp);
+ * }
  * ```
  */
 export const PersistCandleAdapter = new PersistCandleUtils();
@@ -3035,7 +3944,7 @@ export interface IPersistStorageInstance {
  *
  * Features:
  * - Each signal stored as separate JSON file keyed by signal.id
- * - Read iterates all keys via PersistBase.keys()
+ * - Read iterates all keys via PersistJsonBase.keys()
  * - Crash-safe via atomic writes
  *
  * @example
@@ -3056,14 +3965,14 @@ export class PersistStorageInstance implements IPersistStorageInstance {
    * @param backtest - True for backtest mode storage, false for live mode
    */
   constructor(readonly backtest: boolean) {
-    this._storage = new PersistBase(
+    this._storage = new PersistJsonBase(
       backtest ? `backtest` : `live`,
       `./dump/data/storage/`
     );
   }
 
   /**
-   * Initializes the underlying PersistBase storage.
+   * Initializes the underlying PersistJsonBase storage.
    *
    * @param initial - Whether this is the first initialization
    * @returns Promise that resolves when initialization is complete
@@ -3295,14 +4204,55 @@ export interface IPersistNotificationInstance {
    * @returns Promise that resolves when all writes are complete
    */
   writeNotificationData(notifications: NotificationData): Promise<void>;
+
+  /**
+   * Release any resources held by this instance (open file handles,
+   * connections). Called by PersistNotificationUtils on `clear()`, on adapter
+   * switch and on shutdown. Default implementations may treat this as a no-op.
+   */
+  dispose(): void;
 }
+
+/**
+ * Repairs the fields that do not survive JSON serialization on a notification
+ * read back from disk. Mutates the notification in place.
+ */
+const RESTORE_NOTIFICATION_FN = (notification: NotificationModel): void => {
+  if (!notification) {
+    return;
+  }
+  // JSON serializes Infinity as null, so an eternal-hold signal
+  // (minuteEstimatedTime: Infinity) reads back as null — restore it on the
+  // notification variants that carry the field.
+  if (
+    "minuteEstimatedTime" in notification &&
+    (notification as { minuteEstimatedTime: number | null }).minuteEstimatedTime == null
+  ) {
+    (notification as { minuteEstimatedTime: number }).minuteEstimatedTime = Infinity;
+  }
+  // Back-compat: notifications persisted before the multiplier field
+  // existed read back without it — restore the config default on the
+  // variants that carry the field.
+  if (
+    "cost" in notification &&
+    (notification as { multiplier?: number | null }).multiplier == null
+  ) {
+    (notification as { multiplier: number }).multiplier = GLOBAL_CONFIG.CC_SIGNAL_LEVERAGE_MULTIPLIER;
+  }
+  if (
+    "cost" in notification &&
+    (notification as { isolated?: boolean | null }).isolated == null
+  ) {
+    (notification as { isolated: boolean }).isolated = GLOBAL_CONFIG.CC_SIGNAL_ISOLATED_MARGIN;
+  }
+};
 
 /**
  * Default file-based implementation of IPersistNotificationInstance.
  *
  * Features:
  * - Each notification stored as separate JSON file keyed by id
- * - Read iterates all keys via PersistBase.keys()
+ * - Read iterates all keys via PersistJsonBase.keys()
  * - Crash-safe via atomic writes
  *
  * @example
@@ -3323,14 +4273,14 @@ export class PersistNotificationInstance implements IPersistNotificationInstance
    * @param backtest - True for backtest mode storage, false for live mode
    */
   constructor(readonly backtest: boolean) {
-    this._storage = new PersistBase(
+    this._storage = new PersistJsonBase(
       backtest ? `backtest` : `live`,
       `./dump/data/notification/`
     );
   }
 
   /**
-   * Initializes the underlying PersistBase storage.
+   * Initializes the underlying PersistJsonBase storage.
    *
    * @param initial - Whether this is the first initialization
    * @returns Promise that resolves when initialization is complete
@@ -3348,33 +4298,7 @@ export class PersistNotificationInstance implements IPersistNotificationInstance
     const notifications: NotificationModel[] = [];
     for await (const notificationId of this._storage.keys()) {
       const notification = await this._storage.readValue(notificationId);
-      // JSON serializes Infinity as null, so an eternal-hold signal
-      // (minuteEstimatedTime: Infinity) reads back as null — restore it on the
-      // notification variants that carry the field.
-      if (
-        notification &&
-        "minuteEstimatedTime" in notification &&
-        (notification as { minuteEstimatedTime: number | null }).minuteEstimatedTime == null
-      ) {
-        (notification as { minuteEstimatedTime: number }).minuteEstimatedTime = Infinity;
-      }
-      // Back-compat: notifications persisted before the multiplier field
-      // existed read back without it — restore the config default on the
-      // variants that carry the field.
-      if (
-        notification &&
-        "cost" in notification &&
-        (notification as { multiplier?: number | null }).multiplier == null
-      ) {
-        (notification as { multiplier: number }).multiplier = GLOBAL_CONFIG.CC_SIGNAL_LEVERAGE_MULTIPLIER;
-      }
-      if (
-        notification &&
-        "cost" in notification &&
-        (notification as { isolated?: boolean | null }).isolated == null
-      ) {
-        (notification as { isolated: boolean }).isolated = GLOBAL_CONFIG.CC_SIGNAL_ISOLATED_MARGIN;
-      }
+      RESTORE_NOTIFICATION_FN(notification);
       notifications.push(notification);
     }
     return notifications;
@@ -3391,6 +4315,11 @@ export class PersistNotificationInstance implements IPersistNotificationInstance
       await this._storage.writeValue(notification.id, notification);
     }
   }
+
+  /**
+   * No-op: the per-file layout holds no open handles between calls.
+   */
+  dispose(): void { void 0; }
 }
 
 /**
@@ -3418,6 +4347,110 @@ class PersistNotificationDummyInstance implements IPersistNotificationInstance {
    * @returns Promise that resolves immediately
    */
   async writeNotificationData(_notifications: NotificationData): Promise<void> { void 0; }
+  /**
+   * No-op dispose.
+   */
+  dispose(): void { void 0; }
+}
+
+/**
+ * Index key of a notification inside the JSONL journal: its id.
+ */
+const NOTIFICATION_KEY_FN = (notification: NotificationModel): string => notification.id;
+
+/**
+ * Default (JSONL) implementation of IPersistNotificationInstance.
+ *
+ * One journal per mode at `./dump/data/notification/<backtest|live>.jsonl`,
+ * one notification per line. Every notification is created with a fresh random
+ * id and never edited afterwards, so the journal is strictly append-only:
+ * `writeNotificationData` receives the consumer's whole window (up to
+ * CC_MAX_NOTIFICATIONS) and appends only the ids not yet indexed.
+ *
+ * `readNotificationData` replays the journal as a stream and returns the
+ * NEWEST `CC_MAX_NOTIFICATIONS` records in file order — the consumer keeps
+ * exactly that window — while the journal stays unbounded and intact for
+ * debugging. `dispose()` of the consumer only empties its in-memory window;
+ * nothing is removed from the journal, exactly like the per-file layout.
+ *
+ * @example
+ * ```typescript
+ * const instance = new PersistNotificationJsonlInstance(false);
+ * await instance.waitForInit(true);
+ * await instance.writeNotificationData(notifications);
+ * const recent = await instance.readNotificationData();
+ * instance.dispose();
+ * ```
+ */
+export class PersistNotificationJsonlInstance implements IPersistNotificationInstance {
+  /** Underlying journal for this mode */
+  private readonly _storage: PersistJsonlBase<NotificationModel>;
+
+  /**
+   * Creates new JSONL notification persistence instance.
+   *
+   * @param backtest - True for backtest mode storage, false for live mode
+   */
+  constructor(readonly backtest: boolean) {
+    this._storage = new PersistJsonlBase<NotificationModel>(
+      backtest ? `backtest` : `live`,
+      `./dump/data/notification/`,
+      NOTIFICATION_KEY_FN,
+    );
+  }
+
+  /**
+   * Initializes the underlying journal (index, read handle, append stream).
+   *
+   * @param initial - Whether this is the first initialization
+   * @returns Promise that resolves when initialization is complete
+   */
+  async waitForInit(initial: boolean): Promise<void> {
+    await this._storage.waitForInit(initial);
+  }
+
+  /**
+   * Streams the journal and returns the newest `CC_MAX_NOTIFICATIONS` records
+   * with the non-serializable fields restored.
+   *
+   * @returns Promise resolving to the tail of the journal in file order
+   */
+  async readNotificationData(): Promise<NotificationData> {
+    const notifications = await JSONL_TAIL_FN(
+      this._storage.entries(),
+      GLOBAL_CONFIG.CC_MAX_NOTIFICATIONS,
+    );
+    for (const notification of notifications) {
+      RESTORE_NOTIFICATION_FN(notification);
+    }
+    return notifications;
+  }
+
+  /**
+   * Appends the notifications whose id is not yet in the journal, as one chunk.
+   *
+   * @param notifications - Notification entries to persist (the consumer's whole window)
+   * @returns Promise that resolves when the append reached the file
+   */
+  async writeNotificationData(notifications: NotificationData): Promise<void> {
+    const seen = new Set<string>();
+    const rows: NotificationModel[] = [];
+    for (const notification of notifications) {
+      if (seen.has(notification.id) || this._storage.has(notification.id)) {
+        continue;
+      }
+      seen.add(notification.id);
+      rows.push(notification);
+    }
+    await this._storage.writeValues(rows);
+  }
+
+  /**
+   * Closes the journal handles. The file stays on disk.
+   */
+  dispose(): void {
+    this._storage.dispose();
+  }
 }
 
 /**
@@ -3435,17 +4468,21 @@ export type TPersistNotificationInstanceCtor = new (
  * - Memoized storage instances
  * - Custom adapter support
  * - Atomic read/write operations for NotificationData
- * - Each notification stored as separate file keyed by id
- * - Crash-safe notification state management
+ * - Default backend is the JSONL journal (PersistNotificationJsonlInstance):
+ *   one append-only `./dump/data/notification/<mode>.jsonl`, new ids appended
+ *   as one chunk, reads return the newest `CC_MAX_NOTIFICATIONS` records.
+ *   `useJson()` switches to one file per notification
+ *   (PersistNotificationInstance), `useJsonl()` switches back
+ * - Instances hold open handles, so `clear()` and adapter switches dispose them first
  *
  * Used by NotificationPersistLiveUtils/NotificationPersistBacktestUtils for persistence.
  */
 export class PersistNotificationUtils {
   /**
    * Constructor used to create per-mode notification instances.
-   * Replaceable via usePersistNotificationAdapter() / useJson() / useDummy().
+   * Replaceable via usePersistNotificationAdapter() / useJsonl() / useJson() / useDummy().
    */
-  private PersistNotificationInstanceCtor: TPersistNotificationInstanceCtor = PersistNotificationInstance;
+  private PersistNotificationInstanceCtor: TPersistNotificationInstanceCtor = PersistNotificationJsonlInstance;
 
   /**
    * Memoized factory creating one IPersistNotificationInstance per mode (backtest/live).
@@ -3466,7 +4503,18 @@ export class PersistNotificationUtils {
   public usePersistNotificationAdapter(Ctor: TPersistNotificationInstanceCtor): void {
     LOGGER_SERVICE.info(PERSIST_NOTIFICATION_UTILS_METHOD_NAME_USE_PERSIST_NOTIFICATION_ADAPTER);
     this.PersistNotificationInstanceCtor = Ctor;
+    this.disposeInstances();
     this.getNotificationStorage.clear();
+  }
+
+  /**
+   * Disposes every memoized instance (closes journal handles). Runs before the
+   * memo cache is dropped so no file handle outlives its instance.
+   */
+  private disposeInstances(): void {
+    for (const instance of this.getNotificationStorage.values()) {
+      DISPOSE_INSTANCE_FN(instance);
+    }
   }
 
   /**
@@ -3512,15 +4560,24 @@ export class PersistNotificationUtils {
    */
   public clear(): void {
     LOGGER_SERVICE.log(PERSIST_NOTIFICATION_UTILS_METHOD_NAME_CLEAR);
+    this.disposeInstances();
     this.getNotificationStorage.clear();
   }
 
   /**
-   * Switches to the default file-based PersistNotificationInstance.
+   * Switches to the per-notification file layout (PersistNotificationInstance).
    */
   public useJson() {
     LOGGER_SERVICE.log(PERSIST_NOTIFICATION_UTILS_METHOD_NAME_USE_JSON);
     this.usePersistNotificationAdapter(PersistNotificationInstance);
+  }
+
+  /**
+   * Switches to the default JSONL journal (PersistNotificationJsonlInstance).
+   */
+  public useJsonl() {
+    LOGGER_SERVICE.log(PERSIST_NOTIFICATION_UTILS_METHOD_NAME_USE_JSONL);
+    this.usePersistNotificationAdapter(PersistNotificationJsonlInstance);
   }
 
   /**
@@ -3538,7 +4595,7 @@ export class PersistNotificationUtils {
  */
 export const PersistNotificationAdapter = new PersistNotificationUtils();
 
-export { PersistBase }
+export { PersistJsonBase, PersistJsonlBase }
 
 /**
  * Type for persisted log data.
@@ -3582,6 +4639,13 @@ export interface IPersistLogInstance {
    * @returns Promise that resolves when all writes are complete
    */
   writeLogData(entries: LogData): Promise<void>;
+
+  /**
+   * Release any resources held by this instance (open file handles,
+   * connections). Called by PersistLogUtils on `clear()`, on adapter switch
+   * and on shutdown. Default implementations may treat this as a no-op.
+   */
+  dispose(): void;
 }
 
 /**
@@ -3589,7 +4653,7 @@ export interface IPersistLogInstance {
  *
  * Features:
  * - Each log entry stored as separate JSON file keyed by entry.id
- * - Read iterates all keys via PersistBase.keys()
+ * - Read iterates all keys via PersistJsonBase.keys()
  * - Append-only: existing keys are skipped on write
  * - Crash-safe via atomic writes
  *
@@ -3610,11 +4674,11 @@ export class PersistLogInstance implements IPersistLogInstance {
    * No context parameters — there is a single global log storage.
    */
   constructor() {
-    this._storage = new PersistBase(`log`, `./dump/data/log/`);
+    this._storage = new PersistJsonBase(`log`, `./dump/data/log/`);
   }
 
   /**
-   * Initializes the underlying PersistBase storage.
+   * Initializes the underlying PersistJsonBase storage.
    *
    * @param initial - Whether this is the first initialization
    * @returns Promise that resolves when initialization is complete
@@ -3652,6 +4716,11 @@ export class PersistLogInstance implements IPersistLogInstance {
       await this._storage.writeValue(entry.id, entry);
     }
   }
+
+  /**
+   * No-op: the per-file layout holds no open handles between calls.
+   */
+  dispose(): void { void 0; }
 }
 
 /**
@@ -3674,6 +4743,94 @@ class PersistLogDummyInstance implements IPersistLogInstance {
    * @returns Promise that resolves immediately
    */
   async writeLogData(_entries: LogData): Promise<void> { void 0; }
+  /**
+   * No-op dispose.
+   */
+  dispose(): void { void 0; }
+}
+
+/**
+ * Index key of a log entry inside the JSONL journal: its id.
+ */
+const LOG_KEY_FN = (entry: ILogEntry): string => entry.id;
+
+/**
+ * Default (JSONL) implementation of IPersistLogInstance.
+ *
+ * One journal at `./dump/data/log/log.jsonl`, one entry per line. Log entries
+ * carry a fresh random id and are never edited, so the journal is strictly
+ * append-only: `writeLogData` receives the consumer's whole buffer (up to
+ * CC_MAX_LOG_LINES entries) and appends only the ids not yet indexed.
+ *
+ * `readLogData` replays the journal as a stream and returns the NEWEST
+ * `CC_MAX_LOG_LINES` entries in file order — the consumer keeps exactly that
+ * window — while the journal itself stays unbounded and intact for debugging.
+ *
+ * @example
+ * ```typescript
+ * const instance = new PersistLogJsonlInstance();
+ * await instance.waitForInit(true);
+ * await instance.writeLogData(entries);
+ * const recent = await instance.readLogData();
+ * instance.dispose();
+ * ```
+ */
+export class PersistLogJsonlInstance implements IPersistLogInstance {
+  /** Underlying journal for log entries */
+  private readonly _storage: PersistJsonlBase<ILogEntry>;
+
+  /**
+   * Creates new JSONL log persistence instance.
+   * No context parameters — there is a single global log journal.
+   */
+  constructor() {
+    this._storage = new PersistJsonlBase<ILogEntry>(`log`, `./dump/data/log/`, LOG_KEY_FN);
+  }
+
+  /**
+   * Initializes the underlying journal (index, read handle, append stream).
+   *
+   * @param initial - Whether this is the first initialization
+   * @returns Promise that resolves when initialization is complete
+   */
+  async waitForInit(initial: boolean): Promise<void> {
+    await this._storage.waitForInit(initial);
+  }
+
+  /**
+   * Streams the journal and returns the newest `CC_MAX_LOG_LINES` entries.
+   *
+   * @returns Promise resolving to the tail of the log in file order
+   */
+  async readLogData(): Promise<LogData> {
+    return await JSONL_TAIL_FN(this._storage.entries(), GLOBAL_CONFIG.CC_MAX_LOG_LINES);
+  }
+
+  /**
+   * Appends the entries whose id is not yet in the journal, as one chunk.
+   *
+   * @param logData - Log entries to persist (the consumer's whole buffer)
+   * @returns Promise that resolves when the append reached the file
+   */
+  async writeLogData(logData: LogData): Promise<void> {
+    const seen = new Set<string>();
+    const rows: ILogEntry[] = [];
+    for (const entry of logData) {
+      if (seen.has(entry.id) || this._storage.has(entry.id)) {
+        continue;
+      }
+      seen.add(entry.id);
+      rows.push(entry);
+    }
+    await this._storage.writeValues(rows);
+  }
+
+  /**
+   * Closes the journal handles. The file stays on disk.
+   */
+  dispose(): void {
+    this._storage.dispose();
+  }
 }
 
 /**
@@ -3686,20 +4843,22 @@ export type TPersistLogInstanceCtor = new () => IPersistLogInstance;
  * Utility class for managing log entry persistence.
  *
  * Features:
- * - Cached storage instance
+ * - Default backend is the JSONL journal (PersistLogJsonlInstance): one
+ *   append-only `./dump/data/log/log.jsonl`, new ids appended as one chunk,
+ *   reads return the newest `CC_MAX_LOG_LINES` entries. `useJson()` switches
+ *   to one file per entry (PersistLogInstance), `useJsonl()` switches back
+ * - Cached singleton instance; it holds open handles, so `clear()` and
+ *   adapter switches dispose it first
  * - Custom adapter support
- * - Atomic read/write operations for LogData
- * - Each log entry stored as separate file keyed by id
- * - Crash-safe log state management
  *
  * Used by LogPersistUtils for log entry persistence.
  */
 export class PersistLogUtils {
   /**
    * Constructor used to create the global log instance.
-   * Replaceable via usePersistLogAdapter() / useJson() / useDummy().
+   * Replaceable via usePersistLogAdapter() / useJsonl() / useJson() / useDummy().
    */
-  private PersistLogInstanceCtor: TPersistLogInstanceCtor = PersistLogInstance;
+  private PersistLogInstanceCtor: TPersistLogInstanceCtor = PersistLogJsonlInstance;
 
   /**
    * Cached singleton log instance. Lazily created on first access.
@@ -3728,6 +4887,7 @@ export class PersistLogUtils {
   public usePersistLogAdapter(Ctor: TPersistLogInstanceCtor): void {
     LOGGER_SERVICE.info(PERSIST_LOG_UTILS_METHOD_NAME_USE_PERSIST_LOG_ADAPTER);
     this.PersistLogInstanceCtor = Ctor;
+    DISPOSE_INSTANCE_FN(this._logInstance);
     this._logInstance = null;
   }
 
@@ -3766,15 +4926,24 @@ export class PersistLogUtils {
    */
   public clear(): void {
     LOGGER_SERVICE.log(PERSIST_LOG_UTILS_METHOD_NAME_CLEAR);
+    DISPOSE_INSTANCE_FN(this._logInstance);
     this._logInstance = null;
   }
 
   /**
-   * Switches to the default file-based PersistLogInstance.
+   * Switches to the per-entry file layout (PersistLogInstance).
    */
   public useJson() {
     LOGGER_SERVICE.log(PERSIST_LOG_UTILS_METHOD_NAME_USE_JSON);
     this.usePersistLogAdapter(PersistLogInstance);
+  }
+
+  /**
+   * Switches to the default JSONL journal (PersistLogJsonlInstance).
+   */
+  public useJsonl() {
+    LOGGER_SERVICE.log(PERSIST_LOG_UTILS_METHOD_NAME_USE_JSONL);
+    this.usePersistLogAdapter(PersistLogJsonlInstance);
   }
 
   /**
@@ -3849,7 +5018,7 @@ export interface IPersistMeasureInstance {
  * Default file-based implementation of IPersistMeasureInstance.
  *
  * Features:
- * - Wraps PersistBase for atomic JSON writes
+ * - Wraps PersistJsonBase for atomic JSON writes
  * - Soft delete via `removed: true` flag
  * - listMeasureData filters out removed entries
  *
@@ -3872,11 +5041,11 @@ export class PersistMeasureInstance implements IPersistMeasureInstance {
    * @param bucket - Cache bucket identifier
    */
   constructor(readonly bucket: string) {
-    this._storage = new PersistBase(bucket, `./dump/data/measure/`);
+    this._storage = new PersistJsonBase(bucket, `./dump/data/measure/`);
   }
 
   /**
-   * Initializes the underlying PersistBase storage.
+   * Initializes the underlying PersistJsonBase storage.
    *
    * @param initial - Whether this is the first initialization
    * @returns Promise that resolves when initialization is complete
@@ -4191,7 +5360,7 @@ export interface IPersistIntervalInstance {
  * Default file-based implementation of IPersistIntervalInstance.
  *
  * Features:
- * - Wraps PersistBase for atomic JSON writes
+ * - Wraps PersistJsonBase for atomic JSON writes
  * - Soft delete via `removed: true` flag
  * - listIntervalData filters out removed markers
  *
@@ -4214,11 +5383,11 @@ export class PersistIntervalInstance implements IPersistIntervalInstance {
    * @param bucket - Marker bucket identifier
    */
   constructor(readonly bucket: string) {
-    this._storage = new PersistBase(bucket, `./dump/data/interval/`);
+    this._storage = new PersistJsonBase(bucket, `./dump/data/interval/`);
   }
 
   /**
-   * Initializes the underlying PersistBase storage.
+   * Initializes the underlying PersistJsonBase storage.
    *
    * @param initial - Whether this is the first initialization
    * @returns Promise that resolves when initialization is complete
@@ -4557,7 +5726,7 @@ export interface IPersistMemoryInstance {
  * Default file-based implementation of IPersistMemoryInstance.
  *
  * Features:
- * - Wraps PersistBase for atomic JSON writes
+ * - Wraps PersistJsonBase for atomic JSON writes
  * - Soft delete via `removed: true` flag
  * - listMemoryData filters out removed entries
  * - dispose is a no-op (memo cache is managed by PersistMemoryUtils)
@@ -4584,11 +5753,11 @@ export class PersistMemoryInstance implements IPersistMemoryInstance {
     readonly signalId: string,
     readonly bucketName: string,
   ) {
-    this._storage = new PersistBase(bucketName, `./dump/memory/${signalId}/`);
+    this._storage = new PersistJsonBase(bucketName, `./dump/memory/${signalId}/`);
   }
 
   /**
-   * Initializes the underlying PersistBase storage.
+   * Initializes the underlying PersistJsonBase storage.
    *
    * @param initial - Whether this is the first initialization
    * @returns Promise that resolves when initialization is complete
@@ -5007,8 +6176,8 @@ export interface IPersistRecentInstance {
  * Default file-based implementation of IPersistRecentInstance.
  *
  * Features:
- * - Wraps PersistBase for atomic JSON writes
- * - Uses symbol as entity ID within a per-context PersistBase
+ * - Wraps PersistJsonBase for atomic JSON writes
+ * - Uses symbol as entity ID within a per-context PersistJsonBase
  * - Context key includes backtest/live mode and optional frameName
  *
  * @example
@@ -5042,11 +6211,11 @@ export class PersistRecentInstance implements IPersistRecentInstance {
     const parts = [symbol, strategyName, exchangeName];
     if (frameName) parts.push(frameName);
     parts.push(backtest ? "backtest" : "live");
-    this._storage = new PersistBase(parts.join("_"), `./dump/data/recent/`);
+    this._storage = new PersistJsonBase(parts.join("_"), `./dump/data/recent/`);
   }
 
   /**
-   * Initializes the underlying PersistBase storage.
+   * Initializes the underlying PersistJsonBase storage.
    *
    * @param initial - Whether this is the first initialization
    * @returns Promise that resolves when initialization is complete
@@ -5346,8 +6515,8 @@ export interface IPersistStateInstance {
  * Default file-based implementation of IPersistStateInstance.
  *
  * Features:
- * - Wraps PersistBase for atomic JSON writes
- * - Uses bucketName as entity ID within a per-signal PersistBase
+ * - Wraps PersistJsonBase for atomic JSON writes
+ * - Uses bucketName as entity ID within a per-signal PersistJsonBase
  * - dispose is a no-op (memo cache is managed by PersistStateUtils)
  *
  * @example
@@ -5372,11 +6541,11 @@ export class PersistStateInstance implements IPersistStateInstance {
     readonly signalId: string,
     readonly bucketName: string,
   ) {
-    this._storage = new PersistBase(bucketName, `./dump/state/${signalId}/`);
+    this._storage = new PersistJsonBase(bucketName, `./dump/state/${signalId}/`);
   }
 
   /**
-   * Initializes the underlying PersistBase storage.
+   * Initializes the underlying PersistJsonBase storage.
    *
    * @param initial - Whether this is the first initialization
    * @returns Promise that resolves when initialization is complete
@@ -5680,8 +6849,8 @@ export interface IPersistBudgetInstance {
  * Default file-based implementation of IPersistBudgetInstance.
  *
  * Features:
- * - Wraps PersistBase for atomic JSON writes
- * - Uses the budget name as entity ID within a per-record PersistBase
+ * - Wraps PersistJsonBase for atomic JSON writes
+ * - Uses the budget name as entity ID within a per-record PersistJsonBase
  * - dispose is a no-op (memo cache is managed by PersistBudgetUtils)
  *
  * Storage layout: ./dump/budget/<strategyName>:<exchangeName>:<frameName>:<backtest|live>/<name>.json
@@ -5701,11 +6870,11 @@ export class PersistBudgetInstance implements IPersistBudgetInstance {
     readonly key: BudgetRecordKey,
     readonly name: string,
   ) {
-    this._storage = new PersistBase(name, `./dump/budget/${CREATE_BUDGET_RECORD_KEY_FN(key)}/`);
+    this._storage = new PersistJsonBase(name, `./dump/budget/${CREATE_BUDGET_RECORD_KEY_FN(key)}/`);
   }
 
   /**
-   * Initializes the underlying PersistBase storage.
+   * Initializes the underlying PersistJsonBase storage.
    *
    * @param initial - Whether this is the first initialization
    * @returns Promise that resolves when initialization is complete
@@ -5990,8 +7159,8 @@ export interface IPersistDictionaryInstance {
  * Default file-based implementation of IPersistDictionaryInstance.
  *
  * Features:
- * - Wraps PersistBase for atomic JSON writes
- * - Uses dictionaryName as entity ID within a per-signal PersistBase
+ * - Wraps PersistJsonBase for atomic JSON writes
+ * - Uses dictionaryName as entity ID within a per-signal PersistJsonBase
  * - dispose is a no-op (memo cache is managed by PersistDictionaryUtils)
  *
  * @example
@@ -6016,11 +7185,11 @@ export class PersistDictionaryInstance implements IPersistDictionaryInstance {
     readonly signalId: string,
     readonly dictionaryName: string,
   ) {
-    this._storage = new PersistBase(dictionaryName, `./dump/dictionary/${signalId}/`);
+    this._storage = new PersistJsonBase(dictionaryName, `./dump/dictionary/${signalId}/`);
   }
 
   /**
-   * Initializes the underlying PersistBase storage.
+   * Initializes the underlying PersistJsonBase storage.
    *
    * @param initial - Whether this is the first initialization
    * @returns Promise that resolves when initialization is complete
@@ -6303,8 +7472,8 @@ export interface IPersistSessionInstance {
  * Default file-based implementation of IPersistSessionInstance.
  *
  * Features:
- * - Wraps PersistBase for atomic JSON writes
- * - Uses frameName as the PersistBase entity directory under
+ * - Wraps PersistJsonBase for atomic JSON writes
+ * - Uses frameName as the PersistJsonBase entity directory under
  *   ./dump/session/<strategyName>/<exchangeName>/ and `<symbol>_<backtest|live>`
  *   as the entity ID inside it
  * - dispose is a no-op (memo cache is managed by PersistSessionUtils)
@@ -6345,7 +7514,7 @@ export class PersistSessionInstance implements IPersistSessionInstance {
     readonly symbol: string,
     readonly backtest: boolean,
   ) {
-    this._storage = new PersistBase(
+    this._storage = new PersistJsonBase(
       frameName,
       `./dump/session/${strategyName}/${exchangeName}/`
     );
@@ -6353,7 +7522,7 @@ export class PersistSessionInstance implements IPersistSessionInstance {
   }
 
   /**
-   * Initializes the underlying PersistBase storage.
+   * Initializes the underlying PersistJsonBase storage.
    *
    * @param initial - Whether this is the first initialization
    * @returns Promise that resolves when initialization is complete

@@ -179,7 +179,7 @@ Every state mutation is written atomically to disk *before* it counts as done (w
 <details>
 <summary>The Proof</summary>
 
-Recovery is structural, not a feature you remember to enable. `PersistBase` does atomic write-to-temp + rename, repairs corrupted files, and verifies integrity in `waitForInit()`. Fifteen per-domain `Persist*Instance` classes cover everything that can change: Signal, State, Session, Candle, Risk, Partial, Breakeven, Schedule, Recent, Notification, Log, Measure, Interval, Memory. Concrete scenarios that resolve cleanly:
+Recovery is structural, not a feature you remember to enable. `PersistJsonBase` does atomic write-to-temp + rename, repairs corrupted files, and verifies integrity in `waitForInit()`. The write-once domains — Candle, Log, Notification — default to `PersistJsonlBase` instead: one append-only JSONL journal per context, indexed into memory on start, read by byte offset, never compacted or truncated, so the file doubles as the debugging record of the run. Fifteen per-domain `Persist*Instance` classes cover everything that can change: Signal, State, Session, Candle, Risk, Partial, Breakeven, Schedule, Recent, Notification, Log, Measure, Interval, Memory. Concrete scenarios that resolve cleanly:
 
 - Process killed during order placement → internal state unchanged, retried next tick.
 - Network failure during an exchange call → automatic retry on the next tick.

@@ -461,13 +461,13 @@ test("AUDIT session persist: symbols do not share persisted session state", asyn
 test("persist: stale atomic-write tmp file is swept and never resurrects as entity", async (t) => {
   const fs = await import("fs/promises");
   const { join } = await import("path");
-  const { PersistBase } = await import("../../build/index.mjs");
+  const { PersistJsonBase } = await import("../../build/index.mjs");
 
   const baseDir = join(process.cwd(), "dump", `audit_tmp_${Date.now()}`);
   const entityName = "tmp-sweep";
 
   {
-    const writer = new PersistBase(entityName, baseDir);
+    const writer = new PersistJsonBase(entityName, baseDir);
     await writer.waitForInit(true);
     await writer.writeValue("real", { id: "real", value: 42 });
   }
@@ -485,7 +485,7 @@ test("persist: stale atomic-write tmp file is swept and never resurrects as enti
   const youngName = ".tmp-d4e5f6-inflight.json";
   await fs.writeFile(join(dir, youngName), JSON.stringify({ id: "inflight" }), "utf-8");
 
-  const reader = new PersistBase(entityName, baseDir);
+  const reader = new PersistJsonBase(entityName, baseDir);
   await reader.waitForInit(true);
 
   const ids = [];

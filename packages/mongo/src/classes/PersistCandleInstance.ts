@@ -42,6 +42,14 @@ export class PersistCandleInstance implements IPersistCandleInstance {
     }
     return result;
   }
+  async *listCandlesData(sinceTimestamp: number, untilTimestamp: number): AsyncGenerator<CandleData> {
+    for await (const row of ioc.candleDbService.iterateRange(this.symbol, this.interval, this.exchangeName, sinceTimestamp, untilTimestamp)) {
+      yield { timestamp: row.timestamp, open: row.open, high: row.high, low: row.low, close: row.close, volume: row.volume };
+    }
+  }
+  dispose(): void {
+    void 0;
+  }
 }
 
 export default PersistCandleInstance;

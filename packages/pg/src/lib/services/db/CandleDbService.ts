@@ -6,6 +6,9 @@ import { LoggerService } from "../base/LoggerService";
 import CandleCacheService from "../cache/CandleCacheService";
 import { CandleInterval } from "backtest-kit";
 
+/** Rows fetched per keyset page in iterateRange */
+const ITERATE_RANGE_BATCH_SIZE = 1_000;
+
 export class CandleDbService extends BaseCRUD(CandleModel) {
   readonly loggerService = inject<LoggerService>(TYPES.loggerService);
   readonly candleCacheService = inject<CandleCacheService>(TYPES.candleCacheService);
@@ -84,6 +87,45 @@ export class CandleDbService extends BaseCRUD(CandleModel) {
     }
     return result;
   };
+
+  /**
+   * Streams the candles of one (exchange, symbol, interval) whose timestamp lies
+   * in `[sinceTimestamp, untilTimestamp)`, ascending. Backs
+   * `IPersistCandleInstance.listCandlesData`: keyset pagination on the unique
+   * (exchangeName, symbol, interval, timestamp) index — every page starts where
+   * the previous one ended, so a multi-year range streams in bounded batches
+   * without OFFSET scans.
+   */
+  public async *iterateRange(
+    symbol: string,
+    interval: CandleInterval,
+    exchangeName: string,
+    sinceTimestamp: number,
+    untilTimestamp: number,
+  ): AsyncGenerator<ICandleRow> {
+    this.loggerService.log("candleDbService iterateRange", { symbol, interval, exchangeName, sinceTimestamp, untilTimestamp });
+    const repo = await this.repo<ICandleRow>();
+    let cursor = sinceTimestamp;
+    while (cursor < untilTimestamp) {
+      const rows = await repo
+        .createQueryBuilder("candle")
+        .where("candle.symbol = :symbol", { symbol })
+        .andWhere("candle.interval = :interval", { interval })
+        .andWhere("candle.exchangeName = :exchangeName", { exchangeName })
+        .andWhere("candle.timestamp >= :cursor", { cursor })
+        .andWhere("candle.timestamp < :until", { until: untilTimestamp })
+        .orderBy("candle.timestamp", "ASC")
+        .take(ITERATE_RANGE_BATCH_SIZE)
+        .getMany();
+      if (!rows.length) {
+        return;
+      }
+      for (const row of rows) {
+        yield row;
+      }
+      cursor = rows[rows.length - 1].timestamp + 1;
+    }
+  }
 
 }
 

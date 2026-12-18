@@ -75,6 +75,29 @@ export class CandleDbService extends BaseCRUD(CandleModel) {
     return result;
   };
 
+  /**
+   * Streams the candles of one (exchange, symbol, interval) whose timestamp lies
+   * in `[sinceTimestamp, untilTimestamp)`, ascending. Backs
+   * `IPersistCandleInstance.listCandlesData`: a mongoose cursor walks the unique
+   * (exchangeName, symbol, interval, timestamp) index, so the range is never
+   * materialized on the client side.
+   */
+  public async *iterateRange(
+    symbol: string,
+    interval: CandleInterval,
+    exchangeName: string,
+    sinceTimestamp: number,
+    untilTimestamp: number,
+  ): AsyncGenerator<ICandleRow> {
+    this.loggerService.log("candleDbService iterateRange", { symbol, interval, exchangeName, sinceTimestamp, untilTimestamp });
+    for await (const row of super.iterate(
+      { symbol, interval, exchangeName, timestamp: { $gte: sinceTimestamp, $lt: untilTimestamp } },
+      { timestamp: 1 },
+    )) {
+      yield row as ICandleRow;
+    }
+  }
+
 }
 
 export default CandleDbService;
