@@ -25802,10 +25802,11 @@ declare class LogAdapter implements ILog {
     useDummy: () => void;
     /**
      * Switches to JSONL file log adapter.
-     * Log entries will be appended to {dirName}/{fileName}.jsonl.
-     * Reads are performed by parsing all lines from the file.
+     * Log entries will be appended to {dirName}/{fileName}. On first use the
+     * newest CC_MAX_LOG_LINES entries are restored from that file, so getList
+     * survives process restarts.
      *
-     * @param fileName - Base file name without extension (default: "log")
+     * @param fileName - File name including extension (default: "log.jsonl")
      * @param dirName - Directory for the JSONL file (default: ./dump/log)
      */
     useJsonl: (fileName?: string, dirName?: string) => void;

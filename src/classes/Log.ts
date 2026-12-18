@@ -1,5 +1,5 @@
 import * as fs from "fs/promises";
-import { createWriteStream, WriteStream } from "fs";
+import { createReadStream, createWriteStream, WriteStream } from "fs";
 import { join } from "path";
 import { randomString, singleshot, timeout, TIMEOUT_SYMBOL, getErrorMessage } from "functools-kit";
 import { IAgentLogger, ILogEntry, ILogger } from "../interfaces/Logger.interface";
@@ -422,18 +422,103 @@ export class LogMemoryUtils implements ILog {
   };
 }
 
+/** Chunk size of the restore scan: 1 MiB keeps the syscall count low on long-lived journals */
+const LOG_JSONL_READ_HIGH_WATER_MARK = 1024 * 1024;
+
+/** ASCII code of the line feed that terminates every JSONL record */
+const LOG_JSONL_NEWLINE_BYTE = 0x0a;
+
 /**
- * JSONL-based log adapter with append-only writes and file-based reads.
+ * Streams the log journal once and keeps only the newest `limit` parsed entries
+ * in a ring buffer: memory stays O(limit) however long the file is. Lines are
+ * split on the raw line-feed byte, so `consumed` is the exact byte count of
+ * COMPLETE lines; the caller compares it with the file size to detect an
+ * unterminated tail left by a crash mid-append. Unreadable lines are reported
+ * and skipped, never removed. An unterminated last line is not consumed here.
+ *
+ * @param filePath - Journal path
+ * @param limit - Entries to keep (CC_MAX_LOG_LINES); a non-finite limit keeps everything
+ * @returns Entries in file order and the consumed byte count
+ */
+const LOG_JSONL_RESTORE_FN = async (
+  filePath: string,
+  limit: number,
+): Promise<{ entries: ILogEntry[]; consumed: number }> => {
+  const isRing = Number.isFinite(limit) && limit > 0;
+  const ring: ILogEntry[] = isRing ? new Array(limit) : [];
+  let total = 0;
+  let consumed = 0;
+  let pending: Buffer[] = [];
+  let pendingLength = 0;
+  const stream = createReadStream(filePath, {
+    highWaterMark: LOG_JSONL_READ_HIGH_WATER_MARK,
+  });
+  for await (const chunk of stream as AsyncIterable<Buffer>) {
+    let start = 0;
+    while (start < chunk.length) {
+      const newline = chunk.indexOf(LOG_JSONL_NEWLINE_BYTE, start);
+      if (newline === -1) {
+        pending.push(chunk.subarray(start));
+        pendingLength += chunk.length - start;
+        break;
+      }
+      const part = chunk.subarray(start, newline);
+      const buffer = pending.length ? Buffer.concat([...pending, part]) : part;
+      const length = pendingLength + part.length;
+      const offset = consumed;
+      consumed += length + 1;
+      pending = [];
+      pendingLength = 0;
+      start = newline + 1;
+      if (!length) {
+        continue;
+      }
+      let entry: ILogEntry;
+      try {
+        entry = JSON.parse(buffer.toString("utf8")) as ILogEntry;
+      } catch (error) {
+        console.error(
+          `backtest-kit LogJsonlUtils skipping unreadable line file=${filePath} offset=${offset} length=${length} error=${getErrorMessage(error)}`
+        );
+        continue;
+      }
+      if (isRing) {
+        ring[total % limit] = entry;
+      } else if (Number.isFinite(limit)) {
+        // limit <= 0: nothing is kept
+      } else {
+        ring.push(entry);
+      }
+      total += 1;
+    }
+  }
+  if (!isRing) {
+    return { entries: ring, consumed };
+  }
+  const count = Math.min(total, limit);
+  const entries: ILogEntry[] = new Array(count);
+  for (let i = 0; i < count; i++) {
+    entries[i] = ring[(total - count + i) % limit];
+  }
+  return { entries, consumed };
+};
+
+/**
+ * JSONL-based log adapter with append-only writes and file-restored reads.
  *
  * Features:
  * - Writes log entries as JSONL lines via WriteStream (append-only)
  * - Stream-based writes with backpressure handling
  * - 15-second timeout protection for write operations
- * - Automatic directory creation on first write
+ * - Automatic directory creation on first use
  * - Error handling via exitEmitter
- * - getList reads and parses all lines from the JSONL file
+ * - Init streams the journal once and restores the newest CC_MAX_LOG_LINES
+ *   entries into the in-memory window, so `getList` (and the web UI behind
+ *   it) shows the log across process restarts; the file itself is never
+ *   rewritten, an unterminated tail is kept and terminated with a newline
+ * - getList returns the restored window plus the entries appended since
  *
- * File format: {dirName}/{fileName}.jsonl
+ * File format: {dirName}/{fileName}
  * Each line contains a full ILogEntry object.
  */
 export class LogJsonlUtils implements ILog {
@@ -472,11 +557,44 @@ export class LogJsonlUtils implements ILog {
   }
 
   /**
-   * Singleshot initialization: creates directory and opens append stream.
-   * Sets up error handler that emits to exitEmitter.
+   * Singleshot initialization: creates the directory and the journal, restores
+   * the newest CC_MAX_LOG_LINES entries from it, repairs an unterminated tail
+   * and opens the append stream. Sets up error handler that emits to exitEmitter.
    */
   [WAIT_FOR_INIT_SYMBOL] = singleshot(async (): Promise<void> => {
     await fs.mkdir(this.dirName, { recursive: true });
+    {
+      // Create the journal when it is missing; an existing one is never rewritten.
+      const handle = await fs.open(this._filePath, "a");
+      await handle.close();
+    }
+    const { entries, consumed } = await LOG_JSONL_RESTORE_FN(
+      this._filePath,
+      GLOBAL_CONFIG.CC_MAX_LOG_LINES,
+    );
+    this._entries = entries;
+    const { size } = await fs.stat(this._filePath);
+    if (size > consumed) {
+      // A crash mid-append left an unterminated tail. The bytes are kept: a
+      // whole record is restored into the window, a fragment is only reported.
+      // A newline terminates the tail so the next append starts on its own line.
+      const tail = Buffer.alloc(size - consumed);
+      const handle = await fs.open(this._filePath, "r");
+      try {
+        await handle.read(tail, 0, tail.length, consumed);
+      } finally {
+        await handle.close();
+      }
+      try {
+        this._entries.push(JSON.parse(tail.toString("utf8")) as ILogEntry);
+        this._enforceLimit();
+      } catch (error) {
+        console.error(
+          `backtest-kit LogJsonlUtils found unterminated tail file=${this._filePath} offset=${consumed} bytes=${tail.length} error=${getErrorMessage(error)}; keeping the bytes and appending a newline`
+        );
+      }
+      await fs.appendFile(this._filePath, "\n");
+    }
     this._stream = createWriteStream(this._filePath, { flags: "a" });
     this._stream.on("error", (err) => {
       exitEmitter.next(
@@ -505,12 +623,13 @@ export class LogJsonlUtils implements ILog {
   }, 15_000);
 
   /**
-   * Appends a log entry as a JSONL line.
+   * Appends a log entry as a JSONL line. Waits for init first so the restored
+   * window is in place before the new entry joins it.
    */
   private _append = async (entry: ILogEntry): Promise<void> => {
+    await this[WAIT_FOR_INIT_SYMBOL]();
     this._entries.push(entry);
     this._enforceLimit();
-    await this[WAIT_FOR_INIT_SYMBOL]();
     const line = JSON.stringify(entry) + "\n";
     const status = await this[WRITE_SAFE_SYMBOL](line);
     if (status === TIMEOUT_SYMBOL) {
@@ -624,12 +743,13 @@ export class LogJsonlUtils implements ILog {
   };
 
   /**
-   * Reads all log entries from the JSONL file.
-   * Returns empty array if file does not exist.
-   * @returns Array of all log entries
+   * Lists the in-memory window: the newest CC_MAX_LOG_LINES entries restored
+   * from the journal on init plus everything appended since.
+   * @returns Array of log entries in file order
    */
   public getList = async (): Promise<ILogEntry[]> => {
     backtest.loggerService.info(LOG_JSONL_METHOD_NAME_GET_LIST);
+    await this[WAIT_FOR_INIT_SYMBOL]();
     return [...this._entries];
   };
 }
@@ -832,10 +952,11 @@ export class LogAdapter implements ILog {
 
   /**
    * Switches to JSONL file log adapter.
-   * Log entries will be appended to {dirName}/{fileName}.jsonl.
-   * Reads are performed by parsing all lines from the file.
+   * Log entries will be appended to {dirName}/{fileName}. On first use the
+   * newest CC_MAX_LOG_LINES entries are restored from that file, so getList
+   * survives process restarts.
    *
-   * @param fileName - Base file name without extension (default: "log")
+   * @param fileName - File name including extension (default: "log.jsonl")
    * @param dirName - Directory for the JSONL file (default: ./dump/log)
    */
   public useJsonl = (fileName = "log.jsonl", dirName?: string) => {
