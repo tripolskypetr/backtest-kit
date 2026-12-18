@@ -220,6 +220,10 @@ const PERSIST_MEMORY_UTILS_METHOD_NAME_CLEAR =
   "PersistMemoryUtils.clear";
 const PERSIST_MEMORY_UTILS_METHOD_NAME_DISPOSE =
   "PersistMemoryUtils.dispose";
+const PERSIST_MEMORY_UTILS_METHOD_NAME_USE_JSON =
+  "PersistMemoryUtils.useJson";
+const PERSIST_MEMORY_UTILS_METHOD_NAME_USE_DUMMY =
+  "PersistMemoryUtils.useDummy";
 
 const PERSIST_STATE_UTILS_METHOD_NAME_USE_PERSIST_STATE_ADAPTER =
   "PersistStateUtils.usePersistStateAdapter";
@@ -521,7 +525,7 @@ class PersistBase<EntityName extends string = string> implements IPersistBase {
    * Creates new persistence instance.
    *
    * @param entityName - Unique entity type identifier
-   * @param baseDir - Base directory for all entities (default: ./dump/data)
+   * @param baseDir - Base directory for all entities (default: <cwd>/logs/data)
    */
   constructor(
     readonly entityName: EntityName,
@@ -990,10 +994,10 @@ export class PersistSignalUtils {
  * PersistSignalAdapter.usePersistSignalAdapter(RedisPersist);
  *
  * // Read signal
- * const signal = await PersistSignalAdapter.readSignalData("my-strategy", "BTCUSDT");
+ * const signal = await PersistSignalAdapter.readSignalData("BTCUSDT", "my-strategy", "binance");
  *
  * // Write signal
- * await PersistSignalAdapter.writeSignalData(signal, "my-strategy", "BTCUSDT");
+ * await PersistSignalAdapter.writeSignalData(signal, "BTCUSDT", "my-strategy", "binance");
  * ```
  */
 export const PersistSignalAdapter = new PersistSignalUtils();
@@ -1050,8 +1054,8 @@ export interface IPersistRiskInstance {
  * ```typescript
  * const instance = new PersistRiskInstance("my-risk", "binance");
  * await instance.waitForInit(true);
- * await instance.writePositionData([["strategy:BTCUSDT", positionData]]);
- * const positions = await instance.readPositionData();
+ * await instance.writePositionData([["strategy:BTCUSDT", positionData]], when);
+ * const positions = await instance.readPositionData(when);
  * ```
  */
 export class PersistRiskInstance implements IPersistRiskInstance {
@@ -1279,10 +1283,10 @@ export class PersistRiskUtils {
  * PersistRiskAdapter.usePersistRiskAdapter(RedisPersist);
  *
  * // Read positions
- * const positions = await PersistRiskAdapter.readPositionData("my-risk");
+ * const positions = await PersistRiskAdapter.readPositionData("my-risk", "binance", when);
  *
  * // Write positions
- * await PersistRiskAdapter.writePositionData(positionsMap, "my-risk");
+ * await PersistRiskAdapter.writePositionData(positions, "my-risk", "binance", when);
  * ```
  */
 export const PersistRiskAdapter = new PersistRiskUtils();
@@ -1576,10 +1580,10 @@ export class PersistScheduleUtils {
  * PersistScheduleAdapter.usePersistScheduleAdapter(RedisPersist);
  *
  * // Read scheduled signal
- * const scheduled = await PersistScheduleAdapter.readScheduleData("my-strategy", "BTCUSDT");
+ * const scheduled = await PersistScheduleAdapter.readScheduleData("BTCUSDT", "my-strategy", "binance");
  *
  * // Write scheduled signal
- * await PersistScheduleAdapter.writeScheduleData(scheduled, "my-strategy", "BTCUSDT");
+ * await PersistScheduleAdapter.writeScheduleData(scheduled, "BTCUSDT", "my-strategy", "binance");
  * ```
  */
 export const PersistScheduleAdapter = new PersistScheduleUtils();
@@ -2042,8 +2046,8 @@ export interface IPersistPartialInstance {
  * ```typescript
  * const instance = new PersistPartialInstance("BTCUSDT", "my-strategy", "binance");
  * await instance.waitForInit(true);
- * await instance.writePartialData(partialData, "signal-id-1");
- * const restored = await instance.readPartialData("signal-id-1");
+ * await instance.writePartialData(partialData, "signal-id-1", when);
+ * const restored = await instance.readPartialData("signal-id-1", when);
  * ```
  */
 export class PersistPartialInstance implements IPersistPartialInstance {
@@ -2279,10 +2283,14 @@ export class PersistPartialUtils {
  * PersistPartialAdapter.usePersistPartialAdapter(RedisPersist);
  *
  * // Read partial data
- * const partialData = await PersistPartialAdapter.readPartialData("BTCUSDT", "my-strategy");
+ * const partialData = await PersistPartialAdapter.readPartialData(
+ *   "BTCUSDT", "my-strategy", "signal-id-1", "binance", when
+ * );
  *
  * // Write partial data
- * await PersistPartialAdapter.writePartialData(partialData, "BTCUSDT", "my-strategy");
+ * await PersistPartialAdapter.writePartialData(
+ *   partialData, "BTCUSDT", "my-strategy", "signal-id-1", "binance", when
+ * );
  * ```
  */
 export const PersistPartialAdapter = new PersistPartialUtils();
@@ -2344,8 +2352,8 @@ export interface IPersistBreakevenInstance {
  * ```typescript
  * const instance = new PersistBreakevenInstance("BTCUSDT", "my-strategy", "binance");
  * await instance.waitForInit(true);
- * await instance.writeBreakevenData(breakevenData, "signal-id-1");
- * const restored = await instance.readBreakevenData("signal-id-1");
+ * await instance.writeBreakevenData(breakevenData, "signal-id-1", when);
+ * const restored = await instance.readBreakevenData("signal-id-1", when);
  * ```
  */
 export class PersistBreakevenInstance implements IPersistBreakevenInstance {
@@ -2447,7 +2455,7 @@ export type TPersistBreakevenInstanceCtor = new (
  * Persistence utility class for breakeven state management.
  *
  * Handles reading and writing breakeven state to disk.
- * Uses memoized PersistBreakevenInstance instances per symbol-strategy pair.
+ * Uses memoized PersistBreakevenInstance instances per (symbol, strategyName, exchangeName) triple.
  *
  * Features:
  * - Atomic file writes via PersistBase.writeValue()
@@ -2455,23 +2463,28 @@ export type TPersistBreakevenInstanceCtor = new (
  * - Singleton pattern for global access
  * - Custom adapter support via usePersistBreakevenAdapter()
  *
- * File structure:
+ * File structure (one JSON file per signalId inside the context directory):
  * ```
  * ./dump/data/breakeven/
- * ├── BTCUSDT_my-strategy/
- * │   └── state.json        // { "signal-id-1": { reached: true }, ... }
- * └── ETHUSDT_other-strategy/
- *     └── state.json
+ * ├── BTCUSDT_my-strategy_binance/
+ * │   ├── signal-id-1.json   // { "signal-id-1": { reached: true } }
+ * │   └── signal-id-2.json
+ * └── ETHUSDT_other-strategy_binance/
+ *     └── signal-id-3.json
  * ```
  *
  * @example
  * ```typescript
  * // Read breakeven data
- * const breakevenData = await PersistBreakevenAdapter.readBreakevenData("BTCUSDT", "my-strategy");
- * // Returns: { "signal-id": { reached: true }, ... }
+ * const breakevenData = await PersistBreakevenAdapter.readBreakevenData(
+ *   "BTCUSDT", "my-strategy", "signal-id-1", "binance", when
+ * );
+ * // Returns: { "signal-id-1": { reached: true } }
  *
  * // Write breakeven data
- * await PersistBreakevenAdapter.writeBreakevenData(breakevenData, "BTCUSDT", "my-strategy");
+ * await PersistBreakevenAdapter.writeBreakevenData(
+ *   breakevenData, "BTCUSDT", "my-strategy", "signal-id-1", "binance", when
+ * );
  * ```
  */
 class PersistBreakevenUtils {
@@ -2601,10 +2614,14 @@ class PersistBreakevenUtils {
  * PersistBreakevenAdapter.usePersistBreakevenAdapter(RedisPersist);
  *
  * // Read breakeven data
- * const breakevenData = await PersistBreakevenAdapter.readBreakevenData("BTCUSDT", "my-strategy");
+ * const breakevenData = await PersistBreakevenAdapter.readBreakevenData(
+ *   "BTCUSDT", "my-strategy", "signal-id-1", "binance", when
+ * );
  *
  * // Write breakeven data
- * await PersistBreakevenAdapter.writeBreakevenData(breakevenData, "BTCUSDT", "my-strategy");
+ * await PersistBreakevenAdapter.writeBreakevenData(
+ *   breakevenData, "BTCUSDT", "my-strategy", "signal-id-1", "binance", when
+ * );
  * ```
  */
 export const PersistBreakevenAdapter = new PersistBreakevenUtils();
@@ -4182,7 +4199,7 @@ export interface IPersistIntervalInstance {
  * ```typescript
  * const instance = new PersistIntervalInstance("my-interval-bucket");
  * await instance.waitForInit(true);
- * await instance.writeIntervalData({ id: "x", data: {}, removed: false }, "key1");
+ * await instance.writeIntervalData({ id: "x", data: {}, when, removed: false }, "key1");
  * const marker = await instance.readIntervalData("key1");
  * await instance.removeIntervalData("key1");
  * ```
@@ -4549,7 +4566,7 @@ export interface IPersistMemoryInstance {
  * ```typescript
  * const instance = new PersistMemoryInstance("signal-1", "context-bucket");
  * await instance.waitForInit(true);
- * await instance.writeMemoryData(entryData, "memory-id-1");
+ * await instance.writeMemoryData(entryData, "memory-id-1", when);
  * const data = await instance.readMemoryData("memory-id-1");
  * ```
  */
@@ -4912,7 +4929,7 @@ export class PersistMemoryUtils {
    * Switches to the default file-based PersistMemoryInstance.
    */
   public useJson() {
-    LOGGER_SERVICE.log(PERSIST_SIGNAL_UTILS_METHOD_NAME_USE_JSON);
+    LOGGER_SERVICE.log(PERSIST_MEMORY_UTILS_METHOD_NAME_USE_JSON);
     this.usePersistMemoryAdapter(PersistMemoryInstance);
   }
 
@@ -4920,7 +4937,7 @@ export class PersistMemoryUtils {
    * Switches to PersistMemoryDummyInstance (all operations are no-ops).
    */
   public useDummy() {
-    LOGGER_SERVICE.log(PERSIST_SIGNAL_UTILS_METHOD_NAME_USE_DUMMY);
+    LOGGER_SERVICE.log(PERSIST_MEMORY_UTILS_METHOD_NAME_USE_DUMMY);
     this.usePersistMemoryAdapter(PersistMemoryDummyInstance);
   }
 }
@@ -4935,10 +4952,13 @@ export class PersistMemoryUtils {
  * PersistMemoryAdapter.usePersistMemoryAdapter(RedisPersist);
  *
  * // Write entry
- * await PersistMemoryAdapter.writeMemoryData({ foo: "bar" }, "sig-1", "strategy", "context");
+ * await PersistMemoryAdapter.writeMemoryData(
+ *   { priority: 1, data: { note: "support at 42000" }, removed: false, index: "support 42000", when: when.getTime() },
+ *   "sig-1", "context-bucket", "memory-id-1", when
+ * );
  *
  * // Read entry
- * const data = await PersistMemoryAdapter.readMemoryData("sig-1", "strategy", "context");
+ * const data = await PersistMemoryAdapter.readMemoryData("sig-1", "context-bucket", "memory-id-1");
  * ```
  */
 export const PersistMemoryAdapter = new PersistMemoryUtils();
@@ -4995,7 +5015,7 @@ export interface IPersistRecentInstance {
  * ```typescript
  * const instance = new PersistRecentInstance("BTCUSDT", "my-strategy", "binance", "frame-1", false);
  * await instance.waitForInit(true);
- * await instance.writeRecentData(publicSignalRow);
+ * await instance.writeRecentData(publicSignalRow, when);
  * const recent = await instance.readRecentData();
  * ```
  */
@@ -5334,7 +5354,7 @@ export interface IPersistStateInstance {
  * ```typescript
  * const instance = new PersistStateInstance("signal-1", "counter");
  * await instance.waitForInit(true);
- * await instance.writeStateData({ id: "counter", data: { count: 1 } });
+ * await instance.writeStateData({ id: "counter", data: { count: 1 }, when: when.getTime() }, when);
  * const state = await instance.readStateData();
  * ```
  */
@@ -5978,7 +5998,7 @@ export interface IPersistDictionaryInstance {
  * ```typescript
  * const instance = new PersistDictionaryInstance("signal-1", "llm");
  * await instance.waitForInit(true);
- * await instance.writeDictionaryData({ id: "signal-1_llm", data: {}, when: 0 });
+ * await instance.writeDictionaryData({ id: "signal-1_llm", data: {}, when: when.getTime() }, when);
  * const dictionary = await instance.readDictionaryData();
  * ```
  */
@@ -6241,7 +6261,7 @@ export type SessionData = {
 
 /**
  * Per-context session persistence instance interface.
- * Scoped to a specific (strategyName, exchangeName, frameName) triple.
+ * Scoped to a specific (strategyName, exchangeName, frameName, symbol, backtest) tuple.
  *
  * Used by SessionPersistInstance for crash-safe session storage.
  * Custom adapters should implement this interface to override the default
@@ -6284,14 +6304,16 @@ export interface IPersistSessionInstance {
  *
  * Features:
  * - Wraps PersistBase for atomic JSON writes
- * - Uses frameName as entity ID within a per-strategy/exchange PersistBase
+ * - Uses frameName as the PersistBase entity directory under
+ *   ./dump/session/<strategyName>/<exchangeName>/ and `<symbol>_<backtest|live>`
+ *   as the entity ID inside it
  * - dispose is a no-op (memo cache is managed by PersistSessionUtils)
  *
  * @example
  * ```typescript
- * const instance = new PersistSessionInstance("my-strategy", "binance", "frame-1");
+ * const instance = new PersistSessionInstance("my-strategy", "binance", "frame-1", "BTCUSDT", false);
  * await instance.waitForInit(true);
- * await instance.writeSessionData({ id: "frame-1", data: { session: "state" } });
+ * await instance.writeSessionData({ id: "frame-1", data: { session: "state" }, when: when.getTime() }, when);
  * const session = await instance.readSessionData();
  * ```
  */
@@ -6416,11 +6438,11 @@ export type TPersistSessionInstanceCtor = new (
  * Utility class for managing session persistence.
  *
  * Features:
- * - Memoized storage instances per (strategyName, exchangeName, frameName) key
+ * - Memoized storage instances per (strategyName, exchangeName, frameName, symbol, backtest) key
  * - Custom adapter support
  * - Atomic read/write operations
  *
- * Storage layout: ./dump/session/<strategyName>/<exchangeName>/<frameName>.json
+ * Storage layout: ./dump/session/<strategyName>/<exchangeName>/<frameName>/<symbol>_<backtest|live>.json
  *
  * Used by SessionPersistInstance for crash-safe session persistence.
  */
