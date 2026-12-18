@@ -1,0 +1,13 @@
+{
+  "name": "binance-exchange",
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "start": "node ./src/index.mjs"
+  },
+  "dependencies": {
+    "backtest-kit": "23.9.0",
+    "binance": "3.7.0",
+    "functools-kit": "5.0.0"
+  }
+}
