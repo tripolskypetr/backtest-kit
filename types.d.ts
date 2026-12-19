@@ -25711,6 +25711,12 @@ interface ILog extends ILogger, IAgentLogger {
      * @returns Array of all log entries
      */
     getList(): Promise<ILogEntry[]>;
+    /**
+     * Releases resources held by the adapter (open file handles, streams).
+     * Called by LogAdapter when the active adapter is replaced or cleared and
+     * on shutdown. Optional: in-memory adapters have nothing to release.
+     */
+    dispose?(): void;
 }
 /**
  * Constructor type for log adapters.
@@ -25729,15 +25735,24 @@ type TLogCtor = new () => Partial<ILog>;
 declare class LogAdapter implements ILog {
     /** Factory producing the active log utils instance */
     private _logFactory;
+    /** The instance the factory produced, kept so it can be disposed on replace / clear */
+    private _instance;
     /**
      * Lazily constructs the log utils from the registered factory and memoizes
      * the result via `singleshot`.
      *
      * The instance is built on the first call and cached for all subsequent calls.
-     * Reset via `clear()` so the next call rebuilds from the current factory
-     * (e.g. when `process.cwd()` changes between strategy iterations).
+     * Reset via `disposeInstance()` so the next call rebuilds from the current
+     * factory (e.g. when `process.cwd()` changes between strategy iterations).
      */
     private getInstance;
+    /**
+     * Disposes the active log utils (closes the JSONL append stream when there is
+     * one) and drops the memoized instance, so the next call rebuilds from the
+     * current factory. Every `use*()` switch and `clear()` go through here, so no
+     * file handle outlives the adapter that opened it.
+     */
+    private disposeInstance;
     /**
      * Lists all stored log entries.
      * Proxies call to the underlying log adapter.

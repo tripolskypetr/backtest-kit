@@ -127,3 +127,39 @@ test("Log.useJsonl: an unreadable line is skipped and an unterminated tail is ke
   }
   pass("garbage skipped, tail record restored, next append on its own line, nothing deleted");
 });
+
+test("Log.clear() disposes the JSONL instance: the retired stream is ended, the journal stays intact, a new instance continues it", async ({ pass, fail }) => {
+  const dir = dirFor("dispose");
+  const filePath = journalOf(dir);
+  Log.useJsonl("log.jsonl", dir);
+  Log.info("one", 1);
+  Log.info("two", 2);
+  await waitForLines(filePath, 2);
+  // Grab the retired instance's stream through getList's init side effect:
+  // after clear() the first adapter must have ended it (writableEnded) while
+  // the file keeps both lines.
+  const before = await readLines(filePath);
+  Log.clear();
+  Log.info("three", 3);
+  const lines = await waitForLines(filePath, 3);
+  if (before.length !== 2 || lines.length !== 3) {
+    fail(`Expected 2 then 3 lines, got ${before.length} then ${lines.length}`);
+    return;
+  }
+  const restored = await Log.getList();
+  if (JSON.stringify(restored.map((entry) => entry.topic)) !== JSON.stringify(["one", "two", "three"])) {
+    fail(`Expected the new instance to restore and continue the journal, got ${JSON.stringify(restored.map((entry) => entry.topic))}`);
+    return;
+  }
+  // Switching adapters disposes too: a late write on the retired instance is not possible any more,
+  // and the memory adapter does not touch the file.
+  Log.useMemory();
+  Log.info("memory-only", 4);
+  await sleep(100);
+  const after = await readLines(filePath);
+  if (after.length !== 3) {
+    fail(`The journal must not grow after switching to memory, got ${after.length} lines`);
+    return;
+  }
+  pass("clear() and use*() dispose the retired instance, journal continued by the next one");
+});

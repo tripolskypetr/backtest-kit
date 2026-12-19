@@ -31,6 +31,7 @@ const LOG_ADAPTER_METHOD_NAME_USE_MEMORY = "LogAdapter.useMemory";
 const LOG_ADAPTER_METHOD_NAME_USE_DUMMY = "LogAdapter.useDummy";
 const LOG_ADAPTER_METHOD_NAME_USE_JSONL = "LogAdapter.useJsonl";
 const LOG_ADAPTER_METHOD_NAME_CLEAR = "LogAdapter.clear";
+const LOG_ADAPTER_METHOD_NAME_DISPOSE_INSTANCE = "LogAdapter.disposeInstance";
 
 const LOG_JSONL_METHOD_NAME_LOG = "LogJsonlUtils.log";
 const LOG_JSONL_METHOD_NAME_DEBUG = "LogJsonlUtils.debug";
@@ -88,7 +89,31 @@ export interface ILog extends ILogger, IAgentLogger {
    * @returns Array of all log entries
    */
   getList(): Promise<ILogEntry[]>;
+
+  /**
+   * Releases resources held by the adapter (open file handles, streams).
+   * Called by LogAdapter when the active adapter is replaced or cleared and
+   * on shutdown. Optional: in-memory adapters have nothing to release.
+   */
+  dispose?(): void;
 }
+
+/**
+ * Calls `dispose()` on a log utils instance when it has one. Custom adapters
+ * registered through `useLogger` may lack the method, so the call is guarded.
+ */
+const DISPOSE_LOG_FN = (instance: Partial<ILog> | null): void => {
+  if (!instance || typeof instance.dispose !== "function") {
+    return;
+  }
+  try {
+    instance.dispose();
+  } catch (error) {
+    console.error(
+      `backtest-kit LogAdapter dispose failed error=${getErrorMessage(error)}`
+    );
+  }
+};
 
 /**
  * Constructor type for log adapters.
@@ -531,6 +556,9 @@ export class LogJsonlUtils implements ILog {
   /** In-memory ring buffer of recent log entries */
   private _entries: ILogEntry[] = [];
 
+  /** Unsubscribe handle of the shutdownEmitter subscription, null until initialized or after dispose */
+  private _unsubscribeShutdown: (() => void) | null = null;
+
   /**
    * Removes oldest entries if limit is exceeded.
    */
@@ -603,33 +631,40 @@ export class LogJsonlUtils implements ILog {
         )
       );
     });
-    shutdownEmitter.subscribe(() => {
-      this._stream?.end();
-      this._stream = null;
-    });
+    this._unsubscribeShutdown = shutdownEmitter.subscribe(() => this.dispose());
   });
 
   /**
    * Timeout-protected write with backpressure handling.
    * Waits for drain event if write buffer is full.
    * Times out after 15 seconds and returns TIMEOUT_SYMBOL.
+   * A write that arrives after dispose() is dropped: the stream is already
+   * ended and writing to it would raise through exitEmitter.
    */
   [WRITE_SAFE_SYMBOL] = timeout(async (line: string) => {
-    if (!this._stream!.write(line)) {
+    const stream = this._stream;
+    if (!stream) {
+      return;
+    }
+    if (!stream.write(line)) {
       await new Promise<void>((resolve) => {
-        this._stream!.once("drain", resolve);
+        stream.once("drain", resolve);
       });
     }
   }, 15_000);
 
   /**
    * Appends a log entry as a JSONL line. Waits for init first so the restored
-   * window is in place before the new entry joins it.
+   * window is in place before the new entry joins it. When the instance was
+   * disposed while this entry waited, it stays in the retired window only.
    */
   private _append = async (entry: ILogEntry): Promise<void> => {
     await this[WAIT_FOR_INIT_SYMBOL]();
     this._entries.push(entry);
     this._enforceLimit();
+    if (!this._stream) {
+      return;
+    }
     const line = JSON.stringify(entry) + "\n";
     const status = await this[WRITE_SAFE_SYMBOL](line);
     if (status === TIMEOUT_SYMBOL) {
@@ -752,6 +787,22 @@ export class LogJsonlUtils implements ILog {
     await this[WAIT_FOR_INIT_SYMBOL]();
     return [...this._entries];
   };
+
+  /**
+   * Ends the append stream and drops the shutdown subscription. Called by
+   * LogAdapter when this instance is replaced or cleared and on shutdown.
+   * The journal on disk is untouched; a new instance restores it on init.
+   */
+  public dispose = (): void => {
+    if (this._unsubscribeShutdown) {
+      this._unsubscribeShutdown();
+      this._unsubscribeShutdown = null;
+    }
+    if (this._stream) {
+      this._stream.end();
+      this._stream = null;
+    }
+  };
 }
 
 /**
@@ -821,15 +872,34 @@ export class LogAdapter implements ILog {
   /** Factory producing the active log utils instance */
   private _logFactory: () => Partial<ILog> = () => new LogMemoryUtils();
 
+  /** The instance the factory produced, kept so it can be disposed on replace / clear */
+  private _instance: Partial<ILog> | null = null;
+
   /**
    * Lazily constructs the log utils from the registered factory and memoizes
    * the result via `singleshot`.
    *
    * The instance is built on the first call and cached for all subsequent calls.
-   * Reset via `clear()` so the next call rebuilds from the current factory
-   * (e.g. when `process.cwd()` changes between strategy iterations).
+   * Reset via `disposeInstance()` so the next call rebuilds from the current
+   * factory (e.g. when `process.cwd()` changes between strategy iterations).
    */
-  private getInstance = singleshot((): Partial<ILog> => this._logFactory());
+  private getInstance = singleshot((): Partial<ILog> => {
+    this._instance = this._logFactory();
+    return this._instance;
+  });
+
+  /**
+   * Disposes the active log utils (closes the JSONL append stream when there is
+   * one) and drops the memoized instance, so the next call rebuilds from the
+   * current factory. Every `use*()` switch and `clear()` go through here, so no
+   * file handle outlives the adapter that opened it.
+   */
+  private disposeInstance = (): void => {
+    backtest.loggerService.info(LOG_ADAPTER_METHOD_NAME_DISPOSE_INSTANCE);
+    DISPOSE_LOG_FN(this._instance);
+    this._instance = null;
+    this.getInstance.clear();
+  };
 
   /**
    * Lists all stored log entries.
@@ -917,7 +987,7 @@ export class LogAdapter implements ILog {
   public useLogger = (Ctor: TLogCtor) => {
     backtest.loggerService.info(LOG_ADAPTER_METHOD_NAME_USE_LOGGER);
     this._logFactory = () => Reflect.construct(Ctor, []);
-    this.getInstance.clear();
+    this.disposeInstance();
   };
 
   /**
@@ -927,7 +997,7 @@ export class LogAdapter implements ILog {
   public usePersist = () => {
     backtest.loggerService.info(LOG_ADAPTER_METHOD_NAME_USE_PERSIST);
     this._logFactory = () => new LogPersistUtils();
-    this.getInstance.clear();
+    this.disposeInstance();
   };
 
   /**
@@ -937,7 +1007,7 @@ export class LogAdapter implements ILog {
   public useMemory = () => {
     backtest.loggerService.info(LOG_ADAPTER_METHOD_NAME_USE_MEMORY);
     this._logFactory = () => new LogMemoryUtils();
-    this.getInstance.clear();
+    this.disposeInstance();
   };
 
   /**
@@ -947,7 +1017,7 @@ export class LogAdapter implements ILog {
   public useDummy = () => {
     backtest.loggerService.info(LOG_ADAPTER_METHOD_NAME_USE_DUMMY);
     this._logFactory = () => new LogDummyUtils();
-    this.getInstance.clear();
+    this.disposeInstance();
   };
 
   /**
@@ -965,7 +1035,7 @@ export class LogAdapter implements ILog {
       const dir = dirName || join(process.cwd(), "./dump/log");
       return new LogJsonlUtils(fileName, dir);
     }
-    this.getInstance.clear();
+    this.disposeInstance();
   };
 
   /**
@@ -975,7 +1045,7 @@ export class LogAdapter implements ILog {
    */
   public clear = (): void => {
     backtest.loggerService.info(LOG_ADAPTER_METHOD_NAME_CLEAR);
-    this.getInstance.clear();
+    this.disposeInstance();
   };
 }
 
