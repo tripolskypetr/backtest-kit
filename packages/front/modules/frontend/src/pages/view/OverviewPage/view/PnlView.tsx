@@ -80,6 +80,7 @@ export const PnlView = ({
     return (
         <Box ref={elementRef} sx={{ width: "100%", pt: 1 }}>
             <DailyPnlWidget
+                transparentPaper
                 items={items ?? []}
                 sx={{
                     width: "100%",

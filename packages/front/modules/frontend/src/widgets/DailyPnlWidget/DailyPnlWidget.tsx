@@ -1,12 +1,11 @@
 import { useMemo } from "react";
 
 import Box from "@mui/material/Box";
-import Paper from "@mui/material/Paper";
 import Typography from "@mui/material/Typography";
 import { alpha } from "@mui/material";
 import { SxProps } from "@mui/system";
 
-import { formatAmount } from "react-declarative";
+import { formatAmount, PaperView } from "react-declarative";
 
 import { makeStyles } from "../../styles";
 
@@ -60,6 +59,8 @@ const useStyles = makeStyles()({
 });
 
 interface IDailyPnlWidgetProps {
+  outlinePaper?: boolean;
+  transparentPaper?: boolean;
   items: IDailyPnl[];
   sx?: SxProps;
 }
@@ -91,7 +92,12 @@ const Chip = ({ label, value, color }: IChipProps) => (
   </Typography>
 );
 
-export const DailyPnlWidget = ({ items, sx }: IDailyPnlWidgetProps) => {
+export const DailyPnlWidget = ({
+  outlinePaper,
+  transparentPaper,
+  sx,
+  items, 
+}: IDailyPnlWidgetProps) => {
   const { classes } = useStyles();
 
   const points = useMemo(
@@ -112,7 +118,7 @@ export const DailyPnlWidget = ({ items, sx }: IDailyPnlWidgetProps) => {
   const totalColor = total > 0 ? "#2e7d32" : total < 0 ? "#c62828" : "#f9a825";
 
   return (
-    <Paper className={classes.container} sx={sx}>
+    <PaperView outlinePaper={outlinePaper} transparentPaper={transparentPaper} className={classes.container} sx={sx}>
       <Box className={classes.header}>
         <Chip
           label={t("Total PNL")}
@@ -139,7 +145,7 @@ export const DailyPnlWidget = ({ items, sx }: IDailyPnlWidgetProps) => {
           </div>
         )}
       </Box>
-    </Paper>
+    </PaperView>
   );
 };
 
