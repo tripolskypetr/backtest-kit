@@ -5,7 +5,7 @@ import getMainRoute from "../utils/getMainRoute";
 import { ioc } from "../lib";
 import str from "../utils/str";
 import ErrorPage from "../pages/base/ErrorPage";
-import { HourglassTop, LiveTv } from "@mui/icons-material";
+import { HourglassTop, ListAlt, LiveTv, ShowChart } from "@mui/icons-material";
 import PinePage from "../pages/view/PinePage";
 import { t } from "../i18n";
 
@@ -46,6 +46,37 @@ export const baseRoutes: IRouteItem[] = [
     },
 ];
 
+type TTabActiveFn = (view: string, dto: Parameters<ITab["isActive"]>[0]) => boolean;
+
+/**
+ * Header tabs of the overview page. `/overview` has no `:view` param and is the
+ * signals list; `/overview/:view` picks the tab from the param.
+ */
+const createOverviewTabs = (isActive: TTabActiveFn): ITab[] => [
+    {
+        label: t("Signals"),
+        description: str.newline(
+            t("Closed trading signals grouped by symbol for Backtest and Live modes"),
+            t("Each card shows position type, entry price, TP/SL levels, PNL amount and percent"),
+        ),
+        isActive: (dto) => isActive("signals", dto),
+        icon: ListAlt,
+        path: "/overview/signals",
+        navigate: () => ioc.routerService.push("/overview/signals"),
+    },
+    {
+        label: t("Daily PNL"),
+        description: str.newline(
+            t("Portfolio PNL per day built from every closed position."),
+            t("Bars show the realized PNL of the day, the line shows the cumulative result; Backtest and Live are separate."),
+        ),
+        isActive: (dto) => isActive("pnl", dto),
+        icon: ShowChart,
+        path: "/overview/pnl",
+        navigate: () => ioc.routerService.push("/overview/pnl"),
+    },
+];
+
 const dashboardRoutes: IRouteItem[] = [
     {
         path: "/main",
@@ -61,6 +92,12 @@ const dashboardRoutes: IRouteItem[] = [
     },
     {
         path: "/overview",
+        tabs: createOverviewTabs((view) => view === "signals"),
+        element: heavy(() => import("../pages/view/OverviewPage")),
+    },
+    {
+        path: "/overview/:view",
+        tabs: createOverviewTabs((view, { routeParams }) => routeParams.view === view),
         element: heavy(() => import("../pages/view/OverviewPage")),
     },
     {
