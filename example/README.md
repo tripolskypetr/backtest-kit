@@ -37,6 +37,7 @@ npm start -- --backtest --symbol TRXUSDT ./content/jan_2026.strategy/jan_2026.st
 | [BTCUSDT Mar 2026 — SHORT DCA Ladder](./content/mar_2026.strategy/README.md) | BTCUSDT | Mar 2026 | Fixed SHORT gravebag signal + DCA ladder up (up to 10 rungs) | **+37.83%** | **0.35** |
 | [BTCUSDT Apr 2026 — DCA Ladder](./content/apr_2026.strategy/README.md) | BTCUSDT | Apr 2026 | Fixed LONG moonbag signal + DCA ladder down (up to 10 rungs) | **+67.85%** | **0.12** |
 | [BTCUSDT Jun 2026 — Crowd Liquidity](./content/jun_2026.strategy/README.md) | BTCUSDT | Jun 2026 | TradingView ideas, elite author whitelist trained by `Simulator` | **+19.80%** | **0.64** |
+| [BTCUSDT and ETHUSDT Dec 2026 · Late news](./content/dec_2026.strategy/README.md) | BTCUSDT, ETHUSDT | Dec 18, 2026 | Local receipt time, synthetic news and candles | **−0.40% each** | — |
 
 ---
 
