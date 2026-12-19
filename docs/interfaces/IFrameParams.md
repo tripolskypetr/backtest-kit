@@ -18,10 +18,18 @@ logger: ILogger
 
 Logger service for debug output
 
-### interval
+### entryInterval
 
 ```ts
-interval: FrameInterval
+entryInterval: FrameInterval
 ```
 
-Frame name for identification
+Resolved tick interval: `entryInterval`, or `interval`, or `"1m"` (see IFrameSchema)
+
+### watchInterval
+
+```ts
+watchInterval: FrameInterval
+```
+
+Resolved watch interval: `watchInterval` or `"1m"` (see IFrameSchema)

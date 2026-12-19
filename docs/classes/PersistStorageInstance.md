@@ -11,7 +11,7 @@ Default file-based implementation of IPersistStorageInstance.
 
 Features:
 - Each signal stored as separate JSON file keyed by signal.id
-- Read iterates all keys via PersistBase.keys()
+- Read iterates all keys via PersistJsonBase.keys()
 - Crash-safe via atomic writes
 
 ## Constructor
@@ -44,7 +44,7 @@ Underlying file-based storage for this mode
 waitForInit(initial: boolean): Promise<void>;
 ```
 
-Initializes the underlying PersistBase storage.
+Initializes the underlying PersistJsonBase storage.
 
 ### readStorageData
 

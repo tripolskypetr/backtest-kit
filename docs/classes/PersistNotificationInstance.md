@@ -11,7 +11,7 @@ Default file-based implementation of IPersistNotificationInstance.
 
 Features:
 - Each notification stored as separate JSON file keyed by id
-- Read iterates all keys via PersistBase.keys()
+- Read iterates all keys via PersistJsonBase.keys()
 - Crash-safe via atomic writes
 
 ## Constructor
@@ -44,7 +44,7 @@ Underlying file-based storage for this mode
 waitForInit(initial: boolean): Promise<void>;
 ```
 
-Initializes the underlying PersistBase storage.
+Initializes the underlying PersistJsonBase storage.
 
 ### readNotificationData
 
@@ -61,3 +61,11 @@ writeNotificationData(notifications: NotificationData): Promise<void>;
 ```
 
 Writes each notification as a separate entity keyed by `notification.id`.
+
+### dispose
+
+```ts
+dispose(): void;
+```
+
+No-op: the per-file layout holds no open handles between calls.

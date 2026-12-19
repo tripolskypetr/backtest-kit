@@ -347,6 +347,18 @@ Delegates to StrategyConnectionService.closePending() to clear pending signal
 and emit closed event through emitters.
 Does not require execution context.
 
+### setPendingSignal
+
+```ts
+setPendingSignal: (backtest: boolean, symbol: string, dto: IPendingSignalDto, context: { strategyName: string; exchangeName: string; frameName: string; }) => Promise<void>
+```
+
+Registers a position that is ALREADY open on the exchange as the pending signal (public
+`setPendingSignal`): validates the context, then delegates to
+StrategyConnectionService.setPendingSignal(), which builds the row and refuses a price
+already beyond a level before writing. Never scheduled, no open gate. Rejected if a
+signal or deferred action is already in flight.
+
 ### createSignal
 
 ```ts
@@ -576,6 +588,16 @@ getPositionAccruals: (backtest: boolean, symbol: string, context: { strategyName
 Returns the dividend / staking accruals recorded on the current pending signal.
 Returns null if no pending signal exists.
 
+### getQueuedOpenAt
+
+```ts
+getQueuedOpenAt: (backtest: boolean, symbol: string, context: { strategyName: string; exchangeName: string; frameName: string; }) => Promise<number>
+```
+
+The earliest backtest minute a queued open command (createSignal, setPendingSignal) was
+issued at (the time meta's minute at the call), or null. Used by the backtest orchestrator
+to tick an idle strategy on the next minute after the command, off the entry grid.
+
 ### hasPendingSignal
 
 ```ts
@@ -583,9 +605,8 @@ hasPendingSignal: (backtest: boolean, symbol: string, context: { strategyName: s
 ```
 
 Checks if there is an active pending signal for the symbol.
-Validates strategy existence and delegates to connection service
-to check if a pending signal exists for the symbol.
-Does not require execution context as this is a state query operation.
+
+Used internally to determine if TP/SL monitoring should occur on tick.
 
 ### hasScheduledSignal
 

@@ -11,8 +11,12 @@ Features:
 - Memoized storage instances
 - Custom adapter support
 - Atomic read/write operations for NotificationData
-- Each notification stored as separate file keyed by id
-- Crash-safe notification state management
+- Default backend is the JSONL journal (PersistNotificationJsonlInstance):
+  one append-only `./dump/data/notification/&lt;mode&gt;.jsonl`, new ids appended
+  as one chunk, reads return the newest `CC_MAX_NOTIFICATIONS` records.
+  `useJson()` switches to one file per notification
+  (PersistNotificationInstance), `useJsonl()` switches back
+- Instances hold open handles, so `clear()` and adapter switches dispose them first
 
 Used by NotificationPersistLiveUtils/NotificationPersistBacktestUtils for persistence.
 
@@ -31,7 +35,7 @@ PersistNotificationInstanceCtor: any
 ```
 
 Constructor used to create per-mode notification instances.
-Replaceable via usePersistNotificationAdapter() / useJson() / useDummy().
+Replaceable via usePersistNotificationAdapter() / useJsonl() / useJson() / useDummy().
 
 ### getNotificationStorage
 
@@ -41,6 +45,15 @@ getNotificationStorage: any
 
 Memoized factory creating one IPersistNotificationInstance per mode (backtest/live).
 Key: "backtest" or "live".
+
+### disposeInstances
+
+```ts
+disposeInstances: any
+```
+
+Disposes every memoized instance (closes journal handles). Runs before the
+memo cache is dropped so no file handle outlives its instance.
 
 ### readNotificationData
 
@@ -87,7 +100,15 @@ instances are created with the updated base path.
 useJson(): void;
 ```
 
-Switches to the default file-based PersistNotificationInstance.
+Switches to the per-notification file layout (PersistNotificationInstance).
+
+### useJsonl
+
+```ts
+useJsonl(): void;
+```
+
+Switches to the default JSONL journal (PersistNotificationJsonlInstance).
 
 ### useDummy
 

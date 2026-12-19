@@ -21,8 +21,10 @@ Invariants:
   ahead in logical time does not leak its future into a lagging one);
 - an action is inserted at its `timestamp`, never overwriting what came
   after; the balances after it are recomputed;
-- the journal order is `(timestamp, symbol, seq)` — the same run yields the
-  same journal whatever order Node interleaved the symbols in;
+- the journal order is `(timestamp, releases first, symbol, seq)` — the same
+  run yields the same journal whatever order Node interleaved the symbols
+  in, and the money a close releases on a minute is available to the
+  reserves of that same minute;
 - the budget itself never waits for another symbol and holds no lock of its
   own; the clocks of parallel backtests are kept together by the engine's
   `CC_BACKTEST_LOCKSTEP` (`Lockstep` in `BacktestLogicPrivateService.run`):
@@ -154,12 +156,13 @@ Context-free journal up to `context.when`, ascending.
 ### _reserve
 
 ```ts
-_reserve: (dto: IBudgetReserveDto, context: IBudgetContext) => Promise<IBudgetBalance>
+_reserve: (dto: IBudgetReserveDto, context: IBudgetContext) => Promise<boolean>
 ```
 
 Context-free reserve: free → deployed under `dto.id` at `context.when`.
-Refused (a `reject` row, then BudgetRejectedError) when `dto.amount` exceeds
-the free balance as of `when`.
+Refused when `dto.amount` exceeds the free balance as of `when`: a `reject`
+row is written and the call returns `false`, or throws BudgetRejectedError
+when `CC_BUDGET_THROW_ON_REJECT` is on.
 
 ### _release
 
@@ -181,11 +184,13 @@ Context-free deposit of `dto.amount` units of `dto.asset` at `context.when`.
 ### _withdraw
 
 ```ts
-_withdraw: (dto: IBudgetWithdrawDto, context: IBudgetContext) => Promise<IBudgetBalance>
+_withdraw: (dto: IBudgetWithdrawDto, context: IBudgetContext) => Promise<boolean>
 ```
 
 Context-free withdrawal of `dto.amount` units of `dto.asset` at `context.when`.
-Refused (a `reject` row, then BudgetRejectedError) when more than held as of `when`.
+Refused when more than held as of `when`: a `reject` row is written and the
+call returns `false`, or throws BudgetRejectedError when
+`CC_BUDGET_THROW_ON_REJECT` is on.
 
 ### getContext
 
@@ -222,7 +227,7 @@ Journal up to the logical time of the current execution context, ascending.
 ### reserve
 
 ```ts
-reserve: (dto: IBudgetReserveDto) => Promise<IBudgetBalance>
+reserve: (dto: IBudgetReserveDto) => Promise<boolean>
 ```
 
 Reserve: free → deployed under `dto.id` at the current logical time.
@@ -246,7 +251,7 @@ Deposit `dto.amount` units of `dto.asset` at the current logical time.
 ### withdraw
 
 ```ts
-withdraw: (dto: IBudgetWithdrawDto) => Promise<IBudgetBalance>
+withdraw: (dto: IBudgetWithdrawDto) => Promise<boolean>
 ```
 
 Withdraw `dto.amount` units of `dto.asset` at the current logical time.

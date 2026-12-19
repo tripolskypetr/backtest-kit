@@ -10,8 +10,8 @@ Implements `IPersistStateInstance`
 Default file-based implementation of IPersistStateInstance.
 
 Features:
-- Wraps PersistBase for atomic JSON writes
-- Uses bucketName as entity ID within a per-signal PersistBase
+- Wraps PersistJsonBase for atomic JSON writes
+- Uses bucketName as entity ID within a per-signal PersistJsonBase
 - dispose is a no-op (memo cache is managed by PersistStateUtils)
 
 ## Constructor
@@ -50,7 +50,7 @@ Underlying file-based storage scoped to this context
 waitForInit(initial: boolean): Promise<void>;
 ```
 
-Initializes the underlying PersistBase storage.
+Initializes the underlying PersistJsonBase storage.
 
 ### readStateData
 

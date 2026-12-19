@@ -8,11 +8,11 @@ group: docs
 Utility class for managing session persistence.
 
 Features:
-- Memoized storage instances per (strategyName, exchangeName, frameName) key
+- Memoized storage instances per (strategyName, exchangeName, frameName, symbol, backtest) key
 - Custom adapter support
 - Atomic read/write operations
 
-Storage layout: ./dump/session/&lt;strategyName&gt;/&lt;exchangeName&gt;/&lt;frameName&gt;.json
+Storage layout: ./dump/session/&lt;strategyName&gt;/&lt;exchangeName&gt;/&lt;frameName&gt;/<symbol>_<backtest&vert;live>.json
 
 Used by SessionPersistInstance for crash-safe session persistence.
 

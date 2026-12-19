@@ -21,6 +21,9 @@ error by the `__type__ === Symbol.for("BudgetRejectedError")` brand via the
 static guard — never by `instanceof`, so it survives duplicated module
 instances across bundles.
 
+Thrown only when `CC_BUDGET_THROW_ON_REJECT` is on; by default a refused
+reserve / withdraw returns `false` and leaves a `reject` row in the journal.
+
 ## Constructor
 
 ```ts

@@ -8,11 +8,13 @@ group: docs
 Utility class for managing log entry persistence.
 
 Features:
-- Cached storage instance
+- Default backend is the JSONL journal (PersistLogJsonlInstance): one
+  append-only `./dump/data/log/log.jsonl`, new ids appended as one chunk,
+  reads return the newest `CC_MAX_LOG_LINES` entries. `useJson()` switches
+  to one file per entry (PersistLogInstance), `useJsonl()` switches back
+- Cached singleton instance; it holds open handles, so `clear()` and
+  adapter switches dispose it first
 - Custom adapter support
-- Atomic read/write operations for LogData
-- Each log entry stored as separate file keyed by id
-- Crash-safe log state management
 
 Used by LogPersistUtils for log entry persistence.
 
@@ -31,7 +33,7 @@ PersistLogInstanceCtor: any
 ```
 
 Constructor used to create the global log instance.
-Replaceable via usePersistLogAdapter() / useJson() / useDummy().
+Replaceable via usePersistLogAdapter() / useJsonl() / useJson() / useDummy().
 
 ### _logInstance
 
@@ -94,7 +96,15 @@ Call when process.cwd() changes between strategy iterations.
 useJson(): void;
 ```
 
-Switches to the default file-based PersistLogInstance.
+Switches to the per-entry file layout (PersistLogInstance).
+
+### useJsonl
+
+```ts
+useJsonl(): void;
+```
+
+Switches to the default JSONL journal (PersistLogJsonlInstance).
 
 ### useDummy
 

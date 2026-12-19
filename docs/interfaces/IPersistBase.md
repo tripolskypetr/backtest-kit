@@ -11,7 +11,7 @@ Custom adapters should implement this interface.
 
 Architecture:
 - IPersistBase: Public API for custom adapters (5 methods: waitForInit, readValue, hasValue, writeValue, keys)
-- PersistBase: Default implementation with keys() method for validation and iteration
+- PersistJsonBase: Default implementation with keys() method for validation and iteration
 - TPersistBaseCtor: Constructor type requiring IPersistBase
 
 ## Methods

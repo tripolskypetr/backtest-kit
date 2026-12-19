@@ -273,7 +273,7 @@ Use case: Close an active position that is no longer desired without stopping th
 ### createSignal
 
 ```ts
-createSignal: (symbol: string, currentPrice: number, dto: ISignalDto) => Promise<void>
+createSignal: (symbol: string, currentPrice: number, dto: ISignalDto, currentTime: number, backtest: boolean) => Promise<void>
 ```
 
 Queues a user-supplied signal DTO to be consumed by the next tick instead of
@@ -652,6 +652,16 @@ hasScheduledSignal: (symbol: string) => Promise<boolean>
 Checks if there is an active scheduled signal for the symbol.
 
 Used internally to determine if TP/SL monitoring should occur on tick.
+
+### getQueuedOpenAt
+
+```ts
+getQueuedOpenAt: () => Promise<number>
+```
+
+The earliest backtest minute a queued open command (createSignal, setPendingSignal) was
+issued at (the time meta's minute at the call), or null. The backtest orchestrator ticks
+an idle strategy on the next minute after it, off the entry grid, as live would.
 
 ### getPositionEstimateMinutes
 

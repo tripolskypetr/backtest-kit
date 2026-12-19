@@ -8,21 +8,22 @@ group: docs
 Persistence utility class for breakeven state management.
 
 Handles reading and writing breakeven state to disk.
-Uses memoized PersistBreakevenInstance instances per symbol-strategy pair.
+Uses memoized PersistBreakevenInstance instances per (symbol, strategyName, exchangeName) triple.
 
 Features:
-- Atomic file writes via PersistBase.writeValue()
+- Atomic file writes via PersistJsonBase.writeValue()
 - Lazy initialization on first access
 - Singleton pattern for global access
 - Custom adapter support via usePersistBreakevenAdapter()
 
-File structure:
+File structure (one JSON file per signalId inside the context directory):
 ```
 ./dump/data/breakeven/
-├── BTCUSDT_my-strategy/
-│   └── state.json        // { "signal-id-1": { reached: true }, ... }
-└── ETHUSDT_other-strategy/
-    └── state.json
+├── BTCUSDT_my-strategy_binance/
+│   ├── signal-id-1.json   // { "signal-id-1": { reached: true } }
+│   └── signal-id-2.json
+└── ETHUSDT_other-strategy_binance/
+    └── signal-id-3.json
 ```
 
 ## Constructor

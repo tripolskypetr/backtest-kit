@@ -43,3 +43,25 @@ writeCandlesData: (candles: ICandleData[]) => Promise<void>
 Write candles to cache.
 Implementations may skip incomplete candles (closeTime &gt; now) and
 existing keys to avoid overwriting fully closed candles.
+
+### listCandlesData
+
+```ts
+listCandlesData: (sinceTimestamp: number, untilTimestamp: number) => AsyncGenerator<ICandleData, any, any>
+```
+
+Stream every cached candle whose open timestamp lies in
+`[sinceTimestamp, untilTimestamp)`, in ascending timestamp order.
+MUST be an async iterator: the range can span years of 1m candles and
+is never materialized as a whole. Gaps are simply not yielded — the
+caller (`_checkFsCandles`) detects them from consecutive timestamps.
+
+### dispose
+
+```ts
+dispose: () => void
+```
+
+Release any resources held by this instance (open file handles,
+connections). Called by PersistCandleUtils on `clear()`, on adapter
+switch and on shutdown. Default implementations may treat this as a no-op.

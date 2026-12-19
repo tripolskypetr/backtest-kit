@@ -45,6 +45,16 @@ Key: markdownName (backtest, live, walker, etc.)
 Value: TMarkdownBase instance created with current MarkdownFactory.
 Ensures single instance per markdown type for the lifetime of the application.
 
+### disposeInstances
+
+```ts
+disposeInstances: any
+```
+
+Disposes every memoized instance (ends JSONL append streams). Runs before
+the memo cache is dropped so no file handle outlives its adapter, and on
+adapter switch so the new adapter serves every markdown type at once.
+
 ## Methods
 
 ### useMarkdownAdapter

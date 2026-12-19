@@ -10,7 +10,7 @@ Implements `IPersistIntervalInstance`
 Default file-based implementation of IPersistIntervalInstance.
 
 Features:
-- Wraps PersistBase for atomic JSON writes
+- Wraps PersistJsonBase for atomic JSON writes
 - Soft delete via `removed: true` flag
 - listIntervalData filters out removed markers
 
@@ -44,7 +44,7 @@ Underlying file-based storage for this bucket
 waitForInit(initial: boolean): Promise<void>;
 ```
 
-Initializes the underlying PersistBase storage.
+Initializes the underlying PersistJsonBase storage.
 
 ### readIntervalData
 

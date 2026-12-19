@@ -47,6 +47,12 @@ strategyCoreService: StrategyCoreService
 exchangeCoreService: ExchangeCoreService
 ```
 
+### frameSchemaService
+
+```ts
+frameSchemaService: FrameSchemaService
+```
+
 ### frameCoreService
 
 ```ts

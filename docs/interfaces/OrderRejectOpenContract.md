@@ -19,6 +19,14 @@ action: "signal-open"
 
 Discriminator for the rejected open/placement
 
+### scheduled
+
+```ts
+scheduled: boolean
+```
+
+true when the row is a resting entry (placement or its activation under the same signalId)
+
 ### cost
 
 ```ts

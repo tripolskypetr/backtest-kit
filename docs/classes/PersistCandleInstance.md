@@ -57,7 +57,7 @@ Underlying file-based storage scoped to this context
 waitForInit(initial: boolean): Promise<void>;
 ```
 
-Initializes the underlying PersistBase storage.
+Initializes the underlying PersistJsonBase storage.
 
 ### readCandlesData
 
@@ -79,3 +79,21 @@ writeCandlesData(candles: CandleData[]): Promise<void>;
 Writes candles to cache.
 Skips incomplete candles (closeTime &gt; now) and existing keys to keep
 the cache append-only for fully closed candles.
+
+### listCandlesData
+
+```ts
+listCandlesData(sinceTimestamp: number, untilTimestamp: number): AsyncGenerator<CandleData>;
+```
+
+Streams cached candles in `[sinceTimestamp, untilTimestamp)` by walking the
+per-candle files in ascending key order (PersistJsonBase.keys sorts numerically)
+and reading one file at a time.
+
+### dispose
+
+```ts
+dispose(): void;
+```
+
+No-op: the per-file layout holds no open handles between calls.

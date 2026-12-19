@@ -10,8 +10,8 @@ Implements `IPersistDictionaryInstance`
 Default file-based implementation of IPersistDictionaryInstance.
 
 Features:
-- Wraps PersistBase for atomic JSON writes
-- Uses dictionaryName as entity ID within a per-signal PersistBase
+- Wraps PersistJsonBase for atomic JSON writes
+- Uses dictionaryName as entity ID within a per-signal PersistJsonBase
 - dispose is a no-op (memo cache is managed by PersistDictionaryUtils)
 
 ## Constructor
@@ -50,7 +50,7 @@ Underlying file-based storage scoped to this context
 waitForInit(initial: boolean): Promise<void>;
 ```
 
-Initializes the underlying PersistBase storage.
+Initializes the underlying PersistJsonBase storage.
 
 ### readDictionaryData
 

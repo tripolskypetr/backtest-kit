@@ -8,10 +8,16 @@ group: docs
 Utility class for managing candles cache persistence.
 
 Features:
-- Each candle stored as separate JSON file: ${exchangeName}/${symbol}/${interval}/${timestamp}.json
-- Cache validation: returns cached data if file count matches requested limit
-- Automatic cache invalidation and refresh when data is incomplete
-- Atomic read/write operations
+- Default backend is the JSONL journal (PersistCandleJsonlInstance): one
+  append-only file per (exchange, symbol, interval) with an in-memory
+  `timestamp -&gt; byte range` index. `useJson()` switches to the per-candle
+  file layout (PersistCandleInstance), `useJsonl()` switches back
+- Memoized instance per (symbol, interval, exchange) triple; instances hold
+  open handles, so `clear()` and adapter switches dispose them first
+- Cache validation: a window is served only when every expected timestamp
+  is present, otherwise null so the caller refetches
+- `listCandlesData` streams a cached range in ascending order as an async
+  iterator (used by `_checkFsCandles` for alignment and gap checks)
 
 Used by ClientExchange for candle data caching.
 
@@ -30,7 +36,7 @@ PersistCandleInstanceCtor: any
 ```
 
 Constructor used to create per-context candle cache instances.
-Replaceable via usePersistCandleAdapter() / useJson() / useDummy().
+Replaceable via usePersistCandleAdapter() / useJsonl() / useJson() / useDummy().
 
 ### getCandlesStorage
 
@@ -39,6 +45,15 @@ getCandlesStorage: any
 ```
 
 Memoized factory creating one IPersistCandleInstance per (symbol, interval, exchange) triple.
+
+### disposeInstances
+
+```ts
+disposeInstances: any
+```
+
+Disposes every memoized instance (closes journal handles). Runs before the
+memo cache is dropped so no file handle outlives its instance.
 
 ### readCandlesData
 
@@ -67,7 +82,19 @@ usePersistCandleAdapter(Ctor: TPersistCandleInstanceCtor): void;
 ```
 
 Registers a custom IPersistCandleInstance constructor.
-Clears the memoization cache so subsequent calls use the new adapter.
+Disposes the current instances and clears the memoization cache so
+subsequent calls use the new adapter.
+
+### listCandlesData
+
+```ts
+listCandlesData(symbol: string, interval: CandleInterval, exchangeName: ExchangeName, sinceTimestamp: number, untilTimestamp: number): AsyncGenerator<CandleData>;
+```
+
+Streams cached candles in `[sinceTimestamp, untilTimestamp)` for the given
+context, in ascending order, one candle at a time. The range is never
+materialized: a multi-year check walks the cache batch by batch.
+Lazily initializes the instance on first access.
 
 ### clear
 
@@ -75,7 +102,7 @@ Clears the memoization cache so subsequent calls use the new adapter.
 clear(): void;
 ```
 
-Clears the memoized instance cache.
+Disposes the memoized instances and clears the cache.
 Call when process.cwd() changes between strategy iterations.
 
 ### useJson
@@ -84,7 +111,15 @@ Call when process.cwd() changes between strategy iterations.
 useJson(): void;
 ```
 
-Switches to the default file-based PersistCandleInstance.
+Switches to the per-candle file layout (PersistCandleInstance).
+
+### useJsonl
+
+```ts
+useJsonl(): void;
+```
+
+Switches to the default JSONL journal (PersistCandleJsonlInstance).
 
 ### useDummy
 

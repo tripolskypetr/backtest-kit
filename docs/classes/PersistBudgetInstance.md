@@ -10,8 +10,8 @@ Implements `IPersistBudgetInstance`
 Default file-based implementation of IPersistBudgetInstance.
 
 Features:
-- Wraps PersistBase for atomic JSON writes
-- Uses the budget name as entity ID within a per-record PersistBase
+- Wraps PersistJsonBase for atomic JSON writes
+- Uses the budget name as entity ID within a per-record PersistJsonBase
 - dispose is a no-op (memo cache is managed by PersistBudgetUtils)
 
 Storage layout: ./dump/budget/&lt;strategyName&gt;:&lt;exchangeName&gt;:&lt;frameName&gt;:<backtest&vert;live>/<name>.json
@@ -53,7 +53,7 @@ Underlying file-based storage scoped to this context
 waitForInit(initial: boolean): Promise<void>;
 ```
 
-Initializes the underlying PersistBase storage.
+Initializes the underlying PersistJsonBase storage.
 
 ### readBudgetData
 

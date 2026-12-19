@@ -59,6 +59,26 @@ override(key: FrameName, value: Partial<IFrameSchema>): IFrameSchema;
 
 Overrides an existing frame schema with partial updates.
 
+### getEntryInterval
+
+```ts
+getEntryInterval(key: FrameName): FrameInterval;
+```
+
+Tick interval of a frame: spacing of its timeframe array (how often
+`getSignal` runs). Resolves `entryInterval`, then the `interval` alias,
+then `"1m"`.
+
+### getWatchInterval
+
+```ts
+getWatchInterval(key: FrameName): FrameInterval;
+```
+
+Watch interval of a frame: stride of the candle loops that re-evaluate an
+open or scheduled signal. Resolves `watchInterval`, then `"1m"` (every
+candle); it does NOT follow `interval` / `entryInterval`.
+
 ### get
 
 ```ts

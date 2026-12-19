@@ -9,6 +9,7 @@ group: docs
 type TMarkdownBase = {
     waitForInit(initial: boolean): Promise<void>;
     dump(content: string, options: IMarkdownDumpOptions): Promise<void>;
+    dispose?(): void;
 };
 ```
 

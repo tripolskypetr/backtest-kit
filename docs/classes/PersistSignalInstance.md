@@ -10,8 +10,8 @@ Implements `IPersistSignalInstance`
 Default file-based implementation of IPersistSignalInstance.
 
 Features:
-- Wraps PersistBase for atomic JSON writes
-- Uses symbol as entity ID within a per-context PersistBase
+- Wraps PersistJsonBase for atomic JSON writes
+- Uses symbol as entity ID within a per-context PersistJsonBase
 - Crash-safe via atomic writes
 
 ## Constructor
@@ -56,8 +56,8 @@ Underlying file-based storage scoped to this context
 waitForInit(initial: boolean): Promise<void>;
 ```
 
-Initializes the underlying PersistBase storage.
-Delegates to PersistBase.waitForInit which uses singleshot.
+Initializes the underlying PersistJsonBase storage.
+Delegates to PersistJsonBase.waitForInit which uses singleshot.
 
 ### readSignalData
 

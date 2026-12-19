@@ -10,6 +10,7 @@ type StrategyStatus = {
     pendingSignalId: string | null;
     lastPendingId: string | null;
     createdSignal: ISignalDto | null;
+    adoptedSignal: IPendingSignalDto | null;
     commitQueue: ICommitRow[];
     closedSignal: ISignalCloseRow | null;
     cancelledSignal: IScheduledSignalCancelRow | null;
@@ -19,6 +20,7 @@ type StrategyStatus = {
     retryOpenSignal: ISignalRow | IScheduledSignalRow | null;
     retryOpenCount: number;
     retryCloseCount: number;
+    retryActivateCount: number;
     isPaused: boolean;
 };
 ```

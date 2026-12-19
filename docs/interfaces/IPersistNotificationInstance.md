@@ -39,3 +39,13 @@ writeNotificationData: (notifications: NotificationData) => Promise<void>
 ```
 
 Write notifications to storage. Each notification is keyed by its id.
+
+### dispose
+
+```ts
+dispose: () => void
+```
+
+Release any resources held by this instance (open file handles,
+connections). Called by PersistNotificationUtils on `clear()`, on adapter
+switch and on shutdown. Default implementations may treat this as a no-op.

@@ -45,6 +45,12 @@ executionContextService: { readonly context: IExecutionContext; }
 methodContextService: { readonly context: IMethodContext; }
 ```
 
+### frameSchemaService
+
+```ts
+frameSchemaService: FrameSchemaService
+```
+
 ### strategySchemaService
 
 ```ts
@@ -343,6 +349,14 @@ Stops the specified strategy from generating new signals.
 
 Delegates to ClientStrategy.stopStrategy() which sets internal flag to prevent
 getSignal from being called on subsequent ticks.
+
+### getQueuedOpenAt
+
+```ts
+getQueuedOpenAt: (backtest: boolean, symbol: string, context: { strategyName: string; exchangeName: string; frameName: string; }) => Promise<number>
+```
+
+The earliest backtest minute a queued open command was issued at, or null (see ClientStrategy.getQueuedOpenAt).
 
 ### hasPendingSignal
 
@@ -681,6 +695,20 @@ Queues a user-supplied signal DTO to be consumed by the next tick instead of get
 
 Delegates to ClientStrategy.createSignal(). Validated and rejected if a signal/deferred
 action is already in flight. Works out of the async-hooks execution context.
+
+### setPendingSignal
+
+```ts
+setPendingSignal: (backtest: boolean, symbol: string, dto: IPendingSignalDto, context: { strategyName: string; exchangeName: string; frameName: string; }) => Promise<void>
+```
+
+Registers a position that is ALREADY open on the exchange as the pending signal of the
+strategy — the public `setPendingSignal`. Resolves the current price and the logical time
+of the adoption and delegates to ClientStrategy.adoptPendingSignal(), which builds the
+ISignalRow from the IPendingSignalDto (system defaults, context names, the adoption time
+as pendingAt), validates it against the current price BEFORE writing (a price beyond the
+stop or the take-profit throws) and never calls the open gate: the order already exists
+on the exchange under `dto.id`. Never scheduled.
 
 ### createTakeProfit
 

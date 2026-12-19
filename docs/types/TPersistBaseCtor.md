@@ -9,5 +9,5 @@ group: docs
 type TPersistBaseCtor<EntityName extends string = string, Entity extends IEntity | null = IEntity> = new (entityName: EntityName, baseDir: string) => IPersistBase<Entity>;
 ```
 
-Constructor type for PersistBase.
+Constructor type for PersistJsonBase.
 Used for custom persistence adapters.

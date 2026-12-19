@@ -19,7 +19,6 @@ declare function getDefaultConfig(): Readonly<{
     CC_GET_CANDLES_RETRY_COUNT: number;
     CC_GET_CANDLES_RETRY_DELAY_MS: number;
     CC_MAX_CANDLES_PER_REQUEST: number;
-    CC_BACKTEST_STEP_MINUTES: number;
     CC_GET_CANDLES_PRICE_ANOMALY_THRESHOLD_FACTOR: number;
     CC_GET_CANDLES_MAX_ANOMALY_STREAK: number;
     CC_GET_CANDLES_MAX_GAP_STREAK: number;
@@ -54,6 +53,7 @@ declare function getDefaultConfig(): Readonly<{
     CC_ENABLE_CANDLE_FETCH_MUTEX: boolean;
     CC_ENABLE_BACKTEST_PARALLEL_SPIN: boolean;
     CC_BACKTEST_LOCKSTEP: boolean;
+    CC_BUDGET_THROW_ON_REJECT: boolean;
     CC_ENABLE_DCA_EVERYWHERE: boolean;
     CC_ENABLE_PPPL_EVERYWHERE: boolean;
     CC_ENABLE_LONG_SIGNAL: boolean;

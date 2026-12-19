@@ -10,7 +10,7 @@ Implements `IPersistMemoryInstance`
 Default file-based implementation of IPersistMemoryInstance.
 
 Features:
-- Wraps PersistBase for atomic JSON writes
+- Wraps PersistJsonBase for atomic JSON writes
 - Soft delete via `removed: true` flag
 - listMemoryData filters out removed entries
 - dispose is a no-op (memo cache is managed by PersistMemoryUtils)
@@ -51,7 +51,7 @@ Underlying file-based storage scoped to this context
 waitForInit(initial: boolean): Promise<void>;
 ```
 
-Initializes the underlying PersistBase storage.
+Initializes the underlying PersistJsonBase storage.
 
 ### readMemoryData
 

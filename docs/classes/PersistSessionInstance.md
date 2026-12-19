@@ -10,8 +10,10 @@ Implements `IPersistSessionInstance`
 Default file-based implementation of IPersistSessionInstance.
 
 Features:
-- Wraps PersistBase for atomic JSON writes
-- Uses frameName as entity ID within a per-strategy/exchange PersistBase
+- Wraps PersistJsonBase for atomic JSON writes
+- Uses frameName as the PersistJsonBase entity directory under
+  ./dump/session/&lt;strategyName&gt;/&lt;exchangeName&gt;/ and `&lt;symbol&gt;_<backtest&vert;live>`
+  as the entity ID inside it
 - dispose is a no-op (memo cache is managed by PersistSessionUtils)
 
 ## Constructor
@@ -79,7 +81,7 @@ other's session state after a restart.
 waitForInit(initial: boolean): Promise<void>;
 ```
 
-Initializes the underlying PersistBase storage.
+Initializes the underlying PersistJsonBase storage.
 
 ### readSessionData
 

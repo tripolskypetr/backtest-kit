@@ -6,7 +6,7 @@ group: docs
 # IPersistSessionInstance
 
 Per-context session persistence instance interface.
-Scoped to a specific (strategyName, exchangeName, frameName) triple.
+Scoped to a specific (strategyName, exchangeName, frameName, symbol, backtest) tuple.
 
 Used by SessionPersistInstance for crash-safe session storage.
 Custom adapters should implement this interface to override the default

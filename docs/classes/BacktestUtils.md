@@ -534,6 +534,20 @@ priceOpen decides the outcome via the existing pipeline: omitted → opens immed
 current price; provided → opens immediately if already reached, otherwise registers a
 scheduled signal. Validated, and rejected if a signal or deferred action is already in flight.
 
+### setPendingSignal
+
+```ts
+setPendingSignal: (symbol: string, context: { strategyName: string; exchangeName: string; frameName: string; }, dto: IPendingSignalDto) => Promise<void>
+```
+
+Registers a position that is ALREADY open on the exchange as the strategy's pending
+signal, with an explicit context — for callers outside any execution context (listeners,
+cron handlers, external scripts). The in-context form is the exported `setPendingSignal`
+function. Never scheduled, no open gate; throws before anything is written when
+`priceOpen` is missing, when a signal or a deferred action is in flight, or when the
+current price already sits beyond the stop or the take-profit. `id` is optional and
+generated when absent.
+
 ### commitCreateTakeProfit
 
 ```ts

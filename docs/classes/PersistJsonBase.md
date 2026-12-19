@@ -1,9 +1,9 @@
 ---
-title: docs/class/PersistBase
+title: docs/class/PersistJsonBase
 group: docs
 ---
 
-# PersistBase
+# PersistJsonBase
 
 Implements `IPersistBase`
 
@@ -43,10 +43,10 @@ _directory: string
 
 Computed directory path for entity storage
 
-### __@BASE_WAIT_FOR_INIT_SYMBOL@3818
+### __@BASE_WAIT_FOR_INIT_SYMBOL@3837
 
 ```ts
-__@BASE_WAIT_FOR_INIT_SYMBOL@3818: (() => Promise<void>) & ISingleshotClearable<() => Promise<void>>
+__@BASE_WAIT_FOR_INIT_SYMBOL@3837: (() => Promise<void>) & ISingleshotClearable<() => Promise<void>>
 ```
 
 ## Methods

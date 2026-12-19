@@ -8,6 +8,7 @@ group: docs
 ```ts
 type BrokerOrderOpenPayload = {
     type: "schedule" | "active";
+    scheduled: boolean;
     symbol: string;
     signalId: string;
     cost: number;

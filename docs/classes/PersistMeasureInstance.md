@@ -10,7 +10,7 @@ Implements `IPersistMeasureInstance`
 Default file-based implementation of IPersistMeasureInstance.
 
 Features:
-- Wraps PersistBase for atomic JSON writes
+- Wraps PersistJsonBase for atomic JSON writes
 - Soft delete via `removed: true` flag
 - listMeasureData filters out removed entries
 
@@ -44,7 +44,7 @@ Underlying file-based storage for this bucket
 waitForInit(initial: boolean): Promise<void>;
 ```
 
-Initializes the underlying PersistBase storage.
+Initializes the underlying PersistJsonBase storage.
 
 ### readMeasureData
 

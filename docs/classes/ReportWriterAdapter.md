@@ -45,6 +45,16 @@ Key: reportName (backtest, live, walker, etc.)
 Value: TReportBase instance created with current ReportFactory.
 Ensures single instance per report type for the lifetime of the application.
 
+### disposeInstances
+
+```ts
+disposeInstances: any
+```
+
+Disposes every memoized instance (ends JSONL append streams). Runs before
+the memo cache is dropped so no file handle outlives its adapter, and on
+adapter switch so the new adapter serves every report type at once.
+
 ### writeData
 
 ```ts
