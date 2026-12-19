@@ -7,6 +7,7 @@ import CopyIcon from "../components/common/CopyIcon";
 import toPlainString from "../helpers/toPlainString";
 
 const MAX_NOTE_LEN = 36;
+const NO_PRINT = "backtest-kit__noPrint";
 
 /**
  * "Position History" section shared by the signal card and every
@@ -19,6 +20,7 @@ const MAX_NOTE_LEN = 36;
 export const position_history_fields: TypedField[] = [
     {
         type: FieldType.Typography,
+        className: NO_PRINT,
         typoVariant: "h6",
         placeholder: t("Position History"),
         isVisible: (obj) =>
@@ -28,6 +30,7 @@ export const position_history_fields: TypedField[] = [
     },
     {
         type: FieldType.Outline,
+        className: NO_PRINT,
         desktopColumns: "6",
         tabletColumns: "12",
         phoneColumns: "12",
@@ -120,6 +123,7 @@ export const position_history_fields: TypedField[] = [
     },
     {
         type: FieldType.Outline,
+        className: NO_PRINT,
         desktopColumns: "6",
         tabletColumns: "12",
         phoneColumns: "12",
@@ -212,6 +216,7 @@ export const position_history_fields: TypedField[] = [
     },
     {
         type: FieldType.Outline,
+        className: NO_PRINT,
         desktopColumns: "6",
         tabletColumns: "12",
         phoneColumns: "12",

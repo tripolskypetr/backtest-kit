@@ -4,6 +4,8 @@ import LoggerService from "../base/LoggerService";
 import TYPES from "../../core/TYPES";
 import downloadMarkdown from "../../../utils/downloadMarkdown";
 
+const NO_PRINT = "backtest-kit__noPrint";
+
 export class MarkdownHelperService {
 
     private readonly loggerService = inject<LoggerService>(TYPES.loggerService);
@@ -31,6 +33,10 @@ export class MarkdownHelperService {
 
         const walk = (field: IField) => {
             if (!visibleSet.has(field)) {
+                return;
+            }
+
+            if (field.className === NO_PRINT) {
                 return;
             }
 
