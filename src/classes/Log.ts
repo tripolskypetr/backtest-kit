@@ -454,6 +454,24 @@ const LOG_JSONL_READ_HIGH_WATER_MARK = 1024 * 1024;
 const LOG_JSONL_NEWLINE_BYTE = 0x0a;
 
 /**
+ * Resolves when the stream can take more data again, or when it was ended or
+ * closed meanwhile: a stream that is ending never emits "drain", and a writer
+ * parked on it would otherwise sit there until its timeout.
+ */
+const LOG_JSONL_WAIT_FOR_DRAIN_FN = (stream: WriteStream): Promise<void> =>
+  new Promise<void>((resolve) => {
+    const done = () => {
+      stream.off("drain", done);
+      stream.off("finish", done);
+      stream.off("close", done);
+      resolve();
+    };
+    stream.once("drain", done);
+    stream.once("finish", done);
+    stream.once("close", done);
+  });
+
+/**
  * Streams the log journal once and keeps only the newest `limit` parsed entries
  * in a ring buffer: memory stays O(limit) however long the file is. Lines are
  * split on the raw line-feed byte, so `consumed` is the exact byte count of
@@ -647,9 +665,7 @@ export class LogJsonlUtils implements ILog {
       return;
     }
     if (!stream.write(line)) {
-      await new Promise<void>((resolve) => {
-        stream.once("drain", resolve);
-      });
+      await LOG_JSONL_WAIT_FOR_DRAIN_FN(stream);
     }
   }, 15_000);
 

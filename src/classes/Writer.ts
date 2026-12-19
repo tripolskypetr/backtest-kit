@@ -22,10 +22,13 @@ const MARKDOWN_METHOD_NAME_USE_MD = "MarkdownWriterAdapter.useMd";
 const MARKDOWN_METHOD_NAME_USE_JSONL = "MarkdownWriterAdapter.useJsonl";
 const MARKDOWN_METHOD_NAME_USE_DUMMY = "MarkdownWriterAdapter.useDummy";
 const MARKDOWN_METHOD_NAME_CLEAR = "MarkdownWriterAdapter.clear";
+const MARKDOWN_METHOD_NAME_DISPOSE_INSTANCES = "MarkdownWriterAdapter.disposeInstances";
+const MARKDOWN_METHOD_NAME_FILE_DISPOSE = "MarkdownFileAdapter.dispose";
 
 const REPORT_BASE_METHOD_NAME_CTOR = "ReportBase.CTOR";
 const REPORT_BASE_METHOD_NAME_WAIT_FOR_INIT = "ReportBase.waitForInit";
 const REPORT_BASE_METHOD_NAME_WRITE = "ReportBase.write";
+const REPORT_BASE_METHOD_NAME_DISPOSE = "ReportBase.dispose";
 
 const REPORT_UTILS_METHOD_NAME_USE_REPORT_ADAPTER =
   "ReportUtils.useReportAdapter";
@@ -33,9 +36,46 @@ const REPORT_UTILS_METHOD_NAME_WRITE_DATA = "ReportUtils.writeReportData";
 const REPORT_UTILS_METHOD_NAME_USE_DUMMY = "ReportUtils.useDummy";
 const REPORT_UTILS_METHOD_NAME_USE_JSONL = "ReportUtils.useJsonl";
 const REPORT_UTILS_METHOD_NAME_CLEAR = "ReportUtils.clear";
+const REPORT_UTILS_METHOD_NAME_DISPOSE_INSTANCES = "ReportUtils.disposeInstances";
 
 /** Logger service injected as DI singleton */
 const LOGGER_SERVICE = new LoggerService();
+
+/**
+ * Resolves when the stream can take more data again, or when it was ended or
+ * closed meanwhile: a stream that is ending never emits "drain", and a writer
+ * parked on it would otherwise sit there until its timeout.
+ */
+const WAIT_FOR_DRAIN_FN = (stream: WriteStream): Promise<void> =>
+  new Promise<void>((resolve) => {
+    const done = () => {
+      stream.off("drain", done);
+      stream.off("finish", done);
+      stream.off("close", done);
+      resolve();
+    };
+    stream.once("drain", done);
+    stream.once("finish", done);
+    stream.once("close", done);
+  });
+
+/**
+ * Calls `dispose()` on a memoized storage instance when it has one. Custom
+ * adapters written before the method existed may lack it, so the call is
+ * guarded at runtime.
+ */
+const DISPOSE_INSTANCE_FN = (instance: { dispose?: () => void } | null | undefined): void => {
+  if (!instance || typeof instance.dispose !== "function") {
+    return;
+  }
+  try {
+    instance.dispose();
+  } catch (error) {
+    console.error(
+      `backtest-kit Writer dispose failed error=${getErrorMessage(error)}`
+    );
+  }
+};
 
 /**
  * Configuration interface for selective markdown service enablement.
@@ -127,6 +167,13 @@ export type TMarkdownBase = {
    * @throws Error if write fails or stream is not initialized
    */
   dump(content: string, options: IMarkdownDumpOptions): Promise<void>;
+
+  /**
+   * Release resources held by the adapter (open streams). Called by
+   * MarkdownWriterAdapter when the instance is replaced or cleared and on
+   * shutdown. Optional: adapters that write whole files hold nothing.
+   */
+  dispose?(): void;
 };
 
 /**
@@ -163,6 +210,9 @@ class MarkdownFileBase implements TMarkdownBase {
   /** Base directory for all JSONL markdown files */
   _baseDir = join(process.cwd(), "./dump/markdown");
 
+  /** Unsubscribe handle of the shutdownEmitter subscription, null until initialized or after dispose */
+  _unsubscribeShutdown: (() => void) | null = null;
+
   /**
    * Creates a new JSONL markdown adapter instance.
    *
@@ -189,18 +239,26 @@ class MarkdownFileBase implements TMarkdownBase {
         )
       );
     });
+    this._unsubscribeShutdown = shutdownEmitter.subscribe(() => this.dispose());
   });
 
   /**
    * Timeout-protected write function with backpressure handling.
    * Waits for drain event if write buffer is full.
    * Times out after 15 seconds and returns TIMEOUT_SYMBOL.
+   * A line that reaches here after dispose() is reported and dropped: the
+   * stream is already ended and writing to it would raise through exitEmitter.
    */
   [WRITE_SAFE_SYMBOL] = timeout(async (line: string) => {
-    if (!this._stream.write(line)) {
-      await new Promise<void>((resolve) => {
-        this._stream!.once("drain", resolve);
-      });
+    const stream = this._stream;
+    if (!stream) {
+      console.error(
+        `backtest-kit MarkdownFileAdapter dropping a line written after dispose markdownName=${this.markdownName}`
+      );
+      return;
+    }
+    if (!stream.write(line)) {
+      await WAIT_FOR_DRAIN_FN(stream);
     }
   }, 15_000);
 
@@ -273,6 +331,25 @@ class MarkdownFileBase implements TMarkdownBase {
     const status = await this[WRITE_SAFE_SYMBOL](line);
     if (status === TIMEOUT_SYMBOL) {
       throw new Error(`Timeout writing to markdown ${this.markdownName}`);
+    }
+  }
+
+  /**
+   * Ends the append stream and drops the shutdown subscription. Called by
+   * MarkdownWriterAdapter when this instance is replaced or cleared and on
+   * shutdown. The file on disk is untouched.
+   */
+  dispose(): void {
+    LOGGER_SERVICE.debug(MARKDOWN_METHOD_NAME_FILE_DISPOSE, {
+      markdownName: this.markdownName,
+    });
+    if (this._unsubscribeShutdown) {
+      this._unsubscribeShutdown();
+      this._unsubscribeShutdown = null;
+    }
+    if (this._stream) {
+      this._stream.end();
+      this._stream = null;
     }
   }
 }
@@ -398,6 +475,20 @@ export class MarkdownWriterAdapter {
   public useMarkdownAdapter(Ctor: TMarkdownBaseCtor): void {
     LOGGER_SERVICE.info(MARKDOWN_METHOD_NAME_USE_ADAPTER);
     this.MarkdownFactory = Ctor;
+    this.disposeInstances();
+    this.getMarkdownStorage.clear();
+  }
+
+  /**
+   * Disposes every memoized instance (ends JSONL append streams). Runs before
+   * the memo cache is dropped so no file handle outlives its adapter, and on
+   * adapter switch so the new adapter serves every markdown type at once.
+   */
+  private disposeInstances(): void {
+    LOGGER_SERVICE.debug(MARKDOWN_METHOD_NAME_DISPOSE_INSTANCES);
+    for (const instance of this.getMarkdownStorage.values()) {
+      DISPOSE_INSTANCE_FN(instance);
+    }
   }
 
   /**
@@ -452,6 +543,7 @@ export class MarkdownWriterAdapter {
    */
   public clear(): void {
     LOGGER_SERVICE.log(MARKDOWN_METHOD_NAME_CLEAR);
+    this.disposeInstances();
     this.getMarkdownStorage.clear();
   }
 
@@ -550,6 +642,13 @@ export type TReportBase = {
    * @throws Error if write fails or stream is not initialized
    */
   write<T = any>(data: T, options: IReportDumpOptions): Promise<void>;
+
+  /**
+   * Release resources held by the adapter (open streams). Called by
+   * ReportWriterAdapter when the instance is replaced or cleared and on
+   * shutdown. Optional: adapters without open handles may omit it.
+   */
+  dispose?(): void;
 };
 
 /**
@@ -583,6 +682,9 @@ class ReportBase implements TReportBase {
 
   /** WriteStream instance for append-only writes, null until initialized */
   _stream: WriteStream | null = null;
+
+  /** Unsubscribe handle of the shutdownEmitter subscription, null until initialized or after dispose */
+  _unsubscribeShutdown: (() => void) | null = null;
 
   /**
    * Creates a new JSONL report adapter instance.
@@ -618,23 +720,27 @@ class ReportBase implements TReportBase {
         )
       );
     });
-    shutdownEmitter.subscribe(() => {
-      this._stream?.end();
-      this._stream = null;
-    });
+    this._unsubscribeShutdown = shutdownEmitter.subscribe(() => this.dispose());
   });
 
   /**
    * Timeout-protected write function with backpressure handling.
    * Waits for drain event if write buffer is full.
    * Times out after 15 seconds and returns TIMEOUT_SYMBOL.
+   * A line that reaches the queue after dispose() is reported and dropped:
+   * the stream is already ended and writing to it would raise through exitEmitter.
    */
   [WRITE_SAFE_SYMBOL] = queued(
     timeout(async (line: string) => {
-      if (!this._stream.write(line)) {
-        await new Promise<void>((resolve) => {
-          this._stream!.once("drain", resolve);
-        });
+      const stream = this._stream;
+      if (!stream) {
+        console.error(
+          `backtest-kit ReportBase dropping a line written after dispose reportName=${this.reportName}`
+        );
+        return;
+      }
+      if (!stream.write(line)) {
+        await WAIT_FOR_DRAIN_FN(stream);
       }
     }, 15_000)
   );
@@ -716,6 +822,25 @@ class ReportBase implements TReportBase {
       throw new Error(`Timeout writing to report ${this.reportName}`);
     }
   }
+
+  /**
+   * Ends the append stream and drops the shutdown subscription. Called by
+   * ReportWriterAdapter when this instance is replaced or cleared and on
+   * shutdown. The file on disk is untouched.
+   */
+  dispose(): void {
+    LOGGER_SERVICE.debug(REPORT_BASE_METHOD_NAME_DISPOSE, {
+      reportName: this.reportName,
+    });
+    if (this._unsubscribeShutdown) {
+      this._unsubscribeShutdown();
+      this._unsubscribeShutdown = null;
+    }
+    if (this._stream) {
+      this._stream.end();
+      this._stream = null;
+    }
+  }
 }
 
 /**
@@ -780,6 +905,20 @@ export class ReportWriterAdapter {
   public useReportAdapter(Ctor: TReportBaseCtor): void {
     LOGGER_SERVICE.info(REPORT_UTILS_METHOD_NAME_USE_REPORT_ADAPTER);
     this.ReportFactory = Ctor;
+    this.disposeInstances();
+    this.getReportStorage.clear();
+  }
+
+  /**
+   * Disposes every memoized instance (ends JSONL append streams). Runs before
+   * the memo cache is dropped so no file handle outlives its adapter, and on
+   * adapter switch so the new adapter serves every report type at once.
+   */
+  private disposeInstances(): void {
+    LOGGER_SERVICE.debug(REPORT_UTILS_METHOD_NAME_DISPOSE_INSTANCES);
+    for (const instance of this.getReportStorage.values()) {
+      DISPOSE_INSTANCE_FN(instance);
+    }
   }
 
   /**
@@ -818,6 +957,7 @@ export class ReportWriterAdapter {
    */
   public clear(): void {
     LOGGER_SERVICE.log(REPORT_UTILS_METHOD_NAME_CLEAR);
+    this.disposeInstances();
     this.getReportStorage.clear();
   }
 

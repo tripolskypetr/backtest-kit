@@ -117,6 +117,7 @@ import "./spec/budget.test.mjs";
 import "./spec/candle_cache.test.mjs"
 import "./spec/persist_jsonl.test.mjs";
 import "./spec/log_jsonl.test.mjs";
+import "./spec/writer_dispose.test.mjs";
 import "./spec/columns.test.mjs"
 import "./spec/lookahead.test.mjs";
 import "./spec/measure.test.mjs";
