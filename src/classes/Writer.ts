@@ -60,14 +60,10 @@ const WAIT_FOR_DRAIN_FN = (stream: WriteStream): Promise<void> =>
   });
 
 /**
- * Calls `dispose()` on a memoized storage instance when it has one. Custom
- * adapters written before the method existed may lack it, so the call is
- * guarded at runtime.
+ * Calls `dispose()` on a memoized storage instance. A throwing adapter is
+ * reported and must not stop the others from being released.
  */
-const DISPOSE_INSTANCE_FN = (instance: { dispose?: () => void } | null | undefined): void => {
-  if (!instance || typeof instance.dispose !== "function") {
-    return;
-  }
+const DISPOSE_INSTANCE_FN = (instance: { dispose: () => void }): void => {
   try {
     instance.dispose();
   } catch (error) {
@@ -171,9 +167,9 @@ export type TMarkdownBase = {
   /**
    * Release resources held by the adapter (open streams). Called by
    * MarkdownWriterAdapter when the instance is replaced or cleared and on
-   * shutdown. Optional: adapters that write whole files hold nothing.
+   * shutdown. Adapters that write whole files implement it as a no-op.
    */
-  dispose?(): void;
+  dispose(): void;
 };
 
 /**
@@ -388,6 +384,13 @@ class MarkdownFolderBase implements TMarkdownBase {
   }
 
   /**
+   * No-op: every report is written and closed in one `writeFile` call.
+   */
+  dispose(): void {
+    void 0;
+  }
+
+  /**
    * Writes markdown content to a separate file.
    * Creates directory structure automatically.
    * File path is determined by options.path and options.file.
@@ -429,6 +432,12 @@ export class MarkdownDummy implements TMarkdownBase {
    * @returns Promise that resolves immediately
    */
   async waitForInit() {
+    void 0;
+  }
+  /**
+   * No-op dispose.
+   */
+  dispose() {
     void 0;
   }
 }
@@ -646,9 +655,9 @@ export type TReportBase = {
   /**
    * Release resources held by the adapter (open streams). Called by
    * ReportWriterAdapter when the instance is replaced or cleared and on
-   * shutdown. Optional: adapters without open handles may omit it.
+   * shutdown. Adapters without open handles implement it as a no-op.
    */
-  dispose?(): void;
+  dispose(): void;
 };
 
 /**
@@ -860,6 +869,12 @@ export class ReportDummy implements TReportBase {
    * @returns Promise that resolves immediately
    */
   async write() {
+    void 0;
+  }
+  /**
+   * No-op dispose.
+   */
+  dispose() {
     void 0;
   }
 }

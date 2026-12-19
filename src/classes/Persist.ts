@@ -402,10 +402,10 @@ export type TPersistJsonBase = InstanceType<typeof PersistJsonBase>;
  * Constructor type for PersistJsonBase.
  * Used for custom persistence adapters.
  */
-export type TPersistBaseCtor<
+export type TPersistJsonBaseCtor<
   EntityName extends string = string,
   Entity extends IEntity | null = IEntity
-> = new (entityName: EntityName, baseDir: string) => IPersistBase<Entity>;
+> = new (entityName: EntityName, baseDir: string) => IPersistJsonBase<Entity>;
 
 /**
  * Entity identifier - string or number.
@@ -423,11 +423,11 @@ export interface IEntity {}
  * Custom adapters should implement this interface.
  *
  * Architecture:
- * - IPersistBase: Public API for custom adapters (5 methods: waitForInit, readValue, hasValue, writeValue, keys)
+ * - IPersistJsonBase: Public API for custom adapters (5 methods: waitForInit, readValue, hasValue, writeValue, keys)
  * - PersistJsonBase: Default implementation with keys() method for validation and iteration
- * - TPersistBaseCtor: Constructor type requiring IPersistBase
+ * - TPersistJsonBaseCtor: Constructor type requiring IPersistJsonBase
  */
-export interface IPersistBase<Entity extends IEntity | null = IEntity> {
+export interface IPersistJsonBase<Entity extends IEntity | null = IEntity> {
   /**
    * Initialize persistence directory and validate existing files.
    * Uses singleshot to ensure one-time execution.
@@ -570,7 +570,7 @@ const BASE_WAIT_FOR_INIT_UNLINK_FN = trycatch(
  * const value = await persist.readValue("key1");
  * ```
  */
-class PersistJsonBase<EntityName extends string = string> implements IPersistBase {
+class PersistJsonBase<EntityName extends string = string> implements IPersistJsonBase {
   /** Computed directory path for entity storage */
   _directory: string;
 
@@ -725,7 +725,7 @@ PersistJsonBase = makeExtendable(PersistJsonBase);
  * Dummy persist adapter that discards all writes.
  * Used for disabling persistence.
  */
-export class PersistDummy implements IPersistBase {
+export class PersistDummy implements IPersistJsonBase {
   /**
    * No-op initialization function.
    * @returns Promise that resolves immediately
@@ -1305,7 +1305,7 @@ export interface IPersistSignalInstance {
  */
 export class PersistSignalInstance implements IPersistSignalInstance {
   /** Underlying file-based storage scoped to this context */
-  private readonly _storage: IPersistBase<SignalData>;
+  private readonly _storage: IPersistJsonBase<SignalData>;
 
   /**
    * Creates new signal persistence instance.
@@ -1607,7 +1607,7 @@ export class PersistRiskInstance implements IPersistRiskInstance {
   /** Fixed entity key for storing the positions array */
   private static readonly STORAGE_KEY = "positions";
   /** Underlying file-based storage scoped to this context */
-  private readonly _storage: IPersistBase<RiskData>;
+  private readonly _storage: IPersistJsonBase<RiskData>;
 
   /**
    * Creates new risk positions persistence instance.
@@ -1892,7 +1892,7 @@ export interface IPersistScheduleInstance {
  */
 export class PersistScheduleInstance implements IPersistScheduleInstance {
   /** Underlying file-based storage scoped to this context */
-  private readonly _storage: IPersistBase<ScheduleData>;
+  private readonly _storage: IPersistJsonBase<ScheduleData>;
 
   /**
    * Creates new scheduled signal persistence instance.
@@ -2284,7 +2284,7 @@ export class PersistStrategyInstance implements IPersistStrategyInstance {
   /** Fixed entity key for storing the strategy state snapshot */
   private static readonly STORAGE_KEY = "strategy";
   /** Underlying file-based storage scoped to this context */
-  private readonly _storage: IPersistBase<StrategyData>;
+  private readonly _storage: IPersistJsonBase<StrategyData>;
 
   /**
    * Creates new deferred strategy state persistence instance.
@@ -2597,7 +2597,7 @@ export interface IPersistPartialInstance {
  */
 export class PersistPartialInstance implements IPersistPartialInstance {
   /** Underlying file-based storage scoped to this context */
-  private readonly _storage: IPersistBase<PartialData>;
+  private readonly _storage: IPersistJsonBase<PartialData>;
 
   /**
    * Creates new partial data persistence instance.
@@ -2903,7 +2903,7 @@ export interface IPersistBreakevenInstance {
  */
 export class PersistBreakevenInstance implements IPersistBreakevenInstance {
   /** Underlying file-based storage scoped to this context */
-  private readonly _storage: IPersistBase<BreakevenData>;
+  private readonly _storage: IPersistJsonBase<BreakevenData>;
 
   /**
    * Creates new breakeven persistence instance.
@@ -3258,7 +3258,7 @@ export interface IPersistCandleInstance {
  */
 export class PersistCandleInstance implements IPersistCandleInstance {
   /** Underlying file-based storage scoped to this context */
-  private readonly _storage: IPersistBase<CandleData>;
+  private readonly _storage: IPersistJsonBase<CandleData>;
 
   /**
    * Creates new candle cache persistence instance.
@@ -3957,7 +3957,7 @@ export interface IPersistStorageInstance {
  */
 export class PersistStorageInstance implements IPersistStorageInstance {
   /** Underlying file-based storage for this mode */
-  private readonly _storage: IPersistBase<IStorageSignalRow>;
+  private readonly _storage: IPersistJsonBase<IStorageSignalRow>;
 
   /**
    * Creates new signal storage persistence instance.
@@ -4265,7 +4265,7 @@ const RESTORE_NOTIFICATION_FN = (notification: NotificationModel): void => {
  */
 export class PersistNotificationInstance implements IPersistNotificationInstance {
   /** Underlying file-based storage for this mode */
-  private readonly _storage: IPersistBase<NotificationModel>;
+  private readonly _storage: IPersistJsonBase<NotificationModel>;
 
   /**
    * Creates new notification persistence instance.
@@ -4667,7 +4667,7 @@ export interface IPersistLogInstance {
  */
 export class PersistLogInstance implements IPersistLogInstance {
   /** Underlying file-based storage for log entries */
-  private readonly _storage: IPersistBase<ILogEntry>;
+  private readonly _storage: IPersistJsonBase<ILogEntry>;
 
   /**
    * Creates new log persistence instance.
@@ -5033,7 +5033,7 @@ export interface IPersistMeasureInstance {
  */
 export class PersistMeasureInstance implements IPersistMeasureInstance {
   /** Underlying file-based storage for this bucket */
-  private readonly _storage: IPersistBase<MeasureData>;
+  private readonly _storage: IPersistJsonBase<MeasureData>;
 
   /**
    * Creates new measure cache persistence instance.
@@ -5375,7 +5375,7 @@ export interface IPersistIntervalInstance {
  */
 export class PersistIntervalInstance implements IPersistIntervalInstance {
   /** Underlying file-based storage for this bucket */
-  private readonly _storage: IPersistBase<IntervalData>;
+  private readonly _storage: IPersistJsonBase<IntervalData>;
 
   /**
    * Creates new interval marker persistence instance.
@@ -5741,7 +5741,7 @@ export interface IPersistMemoryInstance {
  */
 export class PersistMemoryInstance implements IPersistMemoryInstance {
   /** Underlying file-based storage scoped to this context */
-  private readonly _storage: IPersistBase<MemoryData>;
+  private readonly _storage: IPersistJsonBase<MemoryData>;
 
   /**
    * Creates new memory persistence instance.
@@ -6190,7 +6190,7 @@ export interface IPersistRecentInstance {
  */
 export class PersistRecentInstance implements IPersistRecentInstance {
   /** Underlying file-based storage scoped to this context */
-  private readonly _storage: IPersistBase<IPublicSignalRow>;
+  private readonly _storage: IPersistJsonBase<IPublicSignalRow>;
 
   /**
    * Creates new recent signal persistence instance.
@@ -6529,7 +6529,7 @@ export interface IPersistStateInstance {
  */
 export class PersistStateInstance implements IPersistStateInstance {
   /** Underlying file-based storage scoped to this context */
-  private readonly _storage: IPersistBase<StateData>;
+  private readonly _storage: IPersistJsonBase<StateData>;
 
   /**
    * Creates new state persistence instance.
@@ -6858,7 +6858,7 @@ export interface IPersistBudgetInstance {
  */
 export class PersistBudgetInstance implements IPersistBudgetInstance {
   /** Underlying file-based storage scoped to this context */
-  private readonly _storage: IPersistBase<BudgetData>;
+  private readonly _storage: IPersistJsonBase<BudgetData>;
 
   /**
    * Creates new budget persistence instance.
@@ -7173,7 +7173,7 @@ export interface IPersistDictionaryInstance {
  */
 export class PersistDictionaryInstance implements IPersistDictionaryInstance {
   /** Underlying file-based storage scoped to this context */
-  private readonly _storage: IPersistBase<DictionaryData>;
+  private readonly _storage: IPersistJsonBase<DictionaryData>;
 
   /**
    * Creates new dictionary persistence instance.
@@ -7488,7 +7488,7 @@ export interface IPersistSessionInstance {
  */
 export class PersistSessionInstance implements IPersistSessionInstance {
   /** Underlying file-based storage scoped to this context */
-  private readonly _storage: IPersistBase<SessionData>;
+  private readonly _storage: IPersistJsonBase<SessionData>;
 
   /**
    * Entity key inside the per-strategy/exchange/frame storage directory.

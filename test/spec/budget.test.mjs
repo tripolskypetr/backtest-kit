@@ -428,6 +428,7 @@ test("budget: every journal row goes to budget.jsonl, the budget markdown report
   ReportWriter.useReportAdapter(class {
     constructor(reportName) { this.reportName = reportName; }
     async waitForInit() {}
+    dispose() {}
     async write(data, options) { rows.push({ reportName: this.reportName, data, options }); }
   });
   const events = [];

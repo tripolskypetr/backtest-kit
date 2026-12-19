@@ -93,14 +93,15 @@ export interface ILog extends ILogger, IAgentLogger {
   /**
    * Releases resources held by the adapter (open file handles, streams).
    * Called by LogAdapter when the active adapter is replaced or cleared and
-   * on shutdown. Optional: in-memory adapters have nothing to release.
+   * on shutdown. In-memory adapters implement it as a no-op.
    */
-  dispose?(): void;
+  dispose(): void;
 }
 
 /**
- * Calls `dispose()` on a log utils instance when it has one. Custom adapters
- * registered through `useLogger` may lack the method, so the call is guarded.
+ * Calls `dispose()` on the active log utils. `TLogCtor` is `Partial<ILog>`,
+ * so a custom adapter registered through `useLogger` may omit any method,
+ * including this one; the call is guarded for that reason only.
  */
 const DISPOSE_LOG_FN = (instance: Partial<ILog> | null): void => {
   if (!instance || typeof instance.dispose !== "function") {
@@ -293,6 +294,14 @@ export class LogPersistUtils implements ILog {
     await this.waitForInit();
     return [...this._entries];
   };
+
+  /**
+   * No-op: the persist backend is owned by PersistLogAdapter, which closes
+   * its own handles on `clear()` and on shutdown.
+   */
+  public dispose = (): void => {
+    void 0;
+  };
 }
 
 /**
@@ -444,6 +453,13 @@ export class LogMemoryUtils implements ILog {
   public getList = async (): Promise<ILogEntry[]> => {
     backtest.loggerService.info(LOG_MEMORY_METHOD_NAME_GET_LIST);
     return [...this._entries];
+  };
+
+  /**
+   * No-op: nothing is held outside the in-memory array.
+   */
+  public dispose = (): void => {
+    void 0;
   };
 }
 
@@ -840,6 +856,13 @@ export class LogDummyUtils implements ILog {
   }
 
   /**
+   * No-op dispose.
+   */
+  dispose() {
+    void 0;
+  }
+
+  /**
    * No-op handler for general-purpose log.
    */
   log() {
@@ -1061,6 +1084,16 @@ export class LogAdapter implements ILog {
    */
   public clear = (): void => {
     backtest.loggerService.info(LOG_ADAPTER_METHOD_NAME_CLEAR);
+    this.disposeInstance();
+  };
+
+  /**
+   * ILog contract on the facade: releases the active adapter (closes the
+   * JSONL append stream when there is one) and drops it, so the next log call
+   * rebuilds from the current factory. The same operation as `clear()`.
+   */
+  public dispose = (): void => {
+    backtest.loggerService.info(LOG_ADAPTER_METHOD_NAME_DISPOSE_INSTANCE);
     this.disposeInstance();
   };
 }

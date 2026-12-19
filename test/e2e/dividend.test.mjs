@@ -189,6 +189,7 @@ test("DIVIDEND: the closed row of the backtest report carries accruals / entries
   ReportWriter.useReportAdapter(class {
     constructor(reportName) { this.reportName = reportName; }
     async waitForInit() {}
+    dispose() {}
     // strategy.jsonl keeps strategyName in the dump options, backtest.jsonl inside the row
     async write(data, options) { rows.push({ reportName: this.reportName, data, strategyName: options?.strategyName ?? data.strategyName }); }
   });

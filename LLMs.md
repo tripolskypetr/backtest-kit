@@ -2290,7 +2290,7 @@ class PersistJsonBase {
 }
 ```
 
-Exported helpers: `SignalData`, `EntityId`, `PersistJsonBase`, `TPersistJsonBase`, `IPersistBase`, `TPersistBaseCtor`, plus the full `PersistXAdapter` / `IPersistXInstance` / `PersistXInstance` / `TPersistXInstanceCtor` / `XData` set for all 15 domains (+ Session).
+Exported helpers: `SignalData`, `EntityId`, `PersistJsonBase`, `TPersistJsonBase`, `IPersistJsonBase`, `TPersistJsonBaseCtor`, plus the full `PersistXAdapter` / `IPersistXInstance` / `PersistXInstance` / `TPersistXInstanceCtor` / `XData` set for all 15 domains (+ Session).
 
 ### 25.4 Custom adapter — Redis example
 
