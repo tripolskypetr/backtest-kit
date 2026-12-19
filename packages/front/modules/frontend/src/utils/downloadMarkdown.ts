@@ -3,6 +3,7 @@ import { applyFixes } from "markdownlint";
 import { lint } from "markdownlint/promise";
 import { marked } from "marked";
 import { ioc } from "../lib";
+import applyPrintPageBreaks from "./applyPrintPageBreaks";
 
 export async function downloadMarkdown(content: string) {
     if (!content) {
@@ -82,6 +83,9 @@ export async function downloadMarkdown(content: string) {
         hr.style.borderTop = "1px solid #e0e0e0";
     });
 
+    // Keep headings, lines and rows whole across page edges
+    applyPrintPageBreaks(element);
+
     // Configure html2pdf options
     const opt = {
         margin: [0.5, 0.5, 0.5, 0.5], // Consistent margins
@@ -89,6 +93,8 @@ export async function downloadMarkdown(content: string) {
         image: { type: "jpeg", quality: 0.98 },
         html2canvas: { scale: 2, useCORS: true },
         jsPDF: { unit: "in", format: "letter", orientation: "portrait" },
+        // `css` honours the break-inside rules set by applyPrintPageBreaks
+        pagebreak: { mode: ["css", "legacy"] },
     };
 
     // Generate PDF and get the jsPDF output as a Blob
