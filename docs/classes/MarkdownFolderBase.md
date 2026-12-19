@@ -46,6 +46,14 @@ waitForInit(): Promise<void>;
 No-op initialization for folder adapter.
 This adapter doesn't need initialization since it uses direct writeFile.
 
+### dispose
+
+```ts
+dispose(): void;
+```
+
+No-op: every report is written and closed in one `writeFile` call.
+
 ### dump
 
 ```ts

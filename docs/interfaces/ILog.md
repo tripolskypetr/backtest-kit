@@ -26,4 +26,4 @@ dispose: () => void
 
 Releases resources held by the adapter (open file handles, streams).
 Called by LogAdapter when the active adapter is replaced or cleared and
-on shutdown. Optional: in-memory adapters have nothing to release.
+on shutdown. In-memory adapters implement it as a no-op.

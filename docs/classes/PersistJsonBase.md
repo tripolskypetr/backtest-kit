@@ -5,7 +5,7 @@ group: docs
 
 # PersistJsonBase
 
-Implements `IPersistBase`
+Implements `IPersistJsonBase`
 
 Base class for file-based persistence with atomic writes.
 

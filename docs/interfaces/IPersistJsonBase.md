@@ -1,18 +1,18 @@
 ---
-title: docs/interface/IPersistBase
+title: docs/interface/IPersistJsonBase
 group: docs
 ---
 
-# IPersistBase
+# IPersistJsonBase
 
 Persistence interface for custom adapters.
 Defines only the essential CRUD operations required for persistence.
 Custom adapters should implement this interface.
 
 Architecture:
-- IPersistBase: Public API for custom adapters (5 methods: waitForInit, readValue, hasValue, writeValue, keys)
+- IPersistJsonBase: Public API for custom adapters (5 methods: waitForInit, readValue, hasValue, writeValue, keys)
 - PersistJsonBase: Default implementation with keys() method for validation and iteration
-- TPersistBaseCtor: Constructor type requiring IPersistBase
+- TPersistJsonBaseCtor: Constructor type requiring IPersistJsonBase
 
 ## Methods
 

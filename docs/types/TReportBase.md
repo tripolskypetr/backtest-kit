@@ -9,7 +9,7 @@ group: docs
 type TReportBase = {
     waitForInit(initial: boolean): Promise<void>;
     write<T = any>(data: T, options: IReportDumpOptions): Promise<void>;
-    dispose?(): void;
+    dispose(): void;
 };
 ```
 

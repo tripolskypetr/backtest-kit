@@ -173,3 +173,13 @@ clear: () => void
 Clears the memoized log instance.
 Call this when process.cwd() changes between strategy iterations
 so a new adapter instance is created with the updated base path.
+
+### dispose
+
+```ts
+dispose: () => void
+```
+
+ILog contract on the facade: releases the active adapter (closes the
+JSONL append stream when there is one) and drops it, so the next log call
+rebuilds from the current factory. The same operation as `clear()`.
