@@ -80,6 +80,32 @@ npm run start:paper
 
 Candles come from Binance spot via CCXT. The first backtest downloads and caches them under `content/dump/data/candle`; later runs read the cache and print `checkCandles: OK` per symbol.
 
+Output of `npm run start:backtest` (first run, cache cold):
+
+```
+Running /…/demo/launcher/content/main_strategy.ts
+Checking candles cache for BTCUSDT 1m from Thu Jan 01 2026 … to Sun Jan 04 2026 …
+Caching candles for BTCUSDT 1m from Thu Jan 01 2026 … to Sun Jan 04 2026 …
+checkCandles: OK 4319 candles BTCUSDT 1m
+Checking candles cache for ETHUSDT 1m …
+checkCandles: OK 4319 candles ETHUSDT 1m
+… SOLUSDT, BNBUSDT, XRPUSDT the same way …
+Position opened { symbol: 'BTCUSDT', position: 'long', priceOpen: …, priceTakeProfit: …, priceStopLoss: …, currentPrice: … }
+Position closed { symbol: 'BTCUSDT', … }
+…
+Backtest trading finished
+```
+
+What the other scripts change against it, measured on the same cache:
+
+| Script                      | Cache lines                         | Symbols traded | Time |
+|-----------------------------|-------------------------------------|----------------|------|
+| `start:backtest`            | 1m per symbol (5 downloads)         | 5              | 20 s |
+| `start:backtest:symbol`     | 1m for ETHUSDT only                 | ETHUSDT        | 2 s  |
+| `start:backtest:nocache`    | none                                | 5              | 3 s  |
+| `start:backtest:intervals`  | 1m and 15m per symbol               | 5              | 12 s |
+| `start:paper`               | none (live pipeline, runs until stopped) | BTCUSDT, ETHUSDT | — |
+
 ## How the Run Is Wired
 
 1. The `--backtest` handler loads `.env`, `config/setup.config` (absent here) and `config/loader.config.ts`. `Launcher.run()` marks the process as launcher-driven.
