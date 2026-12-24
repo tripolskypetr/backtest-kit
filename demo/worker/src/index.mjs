@@ -49,7 +49,7 @@ addStrategySchema({
   strategyName: "demo-strategy",
   interval: "1m",
   getSignal: async () => {
-    await sleep(100);
+    await sleep(10);
     return null;
   },
 });
@@ -72,16 +72,14 @@ addWorkerSchema({
 listenError((error) => console.error("worker demo error:", error.message));
 listenExit((error) => console.error("worker demo exit:", error.message));
 
-if (!isChild) {
-  console.log(`[${isChild ? "child" : "parent"}]cache interval list:`, getConfig().CC_CANDLE_CACHE_INTERVAL_LIST.join(", "));
-}
+console.log(`[${isChild ? "child" : "parent"}]cache interval list:`, getConfig().CC_CANDLE_CACHE_INTERVAL_LIST.join(", "));
 
 // The backtest runs inside the child; its IPC channel keeps both processes alive, so leave explicitly
 listenDoneBacktest(({ symbol }) => {
   console.log(`worker child finished ${symbol}`);
-  process.exit(0);
 });
 
 // Parent: warms the cache for every configured interval, then forks ONE child for the list.
 // Child: the same call starts BTCUSDT inline.
-Worker.run(["BTCUSDT", "ETHUSDT"]);
+Worker.run(["BTCUSDT"]);
+Worker.run(["ETHUSDT"]);
