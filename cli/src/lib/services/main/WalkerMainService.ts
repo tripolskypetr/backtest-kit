@@ -14,6 +14,7 @@ import {
   Cache,
   System,
   Interval,
+  getConfig,
 } from "backtest-kit";
 import { createAwaiter, singleshot } from "functools-kit";
 import { getArgs, getPositionals } from "../../../helpers/getArgs";
@@ -37,14 +38,11 @@ import { Setup } from "../../../classes/Setup";
 import ConfigService from "../core/ConfigService";
 import { kill } from "../../../utils/notifyKill";
 
-// Must match the getArgs --cacheInterval default ("1m, 15m, 30m, 1h, 4h"):
-// this fallback is only reachable with an explicit --cacheInterval ""
-const DEFAULT_CACHE_LIST: CandleInterval[] = ["1m", "15m", "30m", "1h", "4h"];
-
-const GET_CACHE_INTERVAL_LIST_FN = () => {
+// --cacheInterval given: the parsed list; empty: [] and run() falls back to CC_CANDLE_CACHE_INTERVAL_LIST
+const GET_CACHE_INTERVAL_LIST_FN = (): CandleInterval[] => {
   const { values } = getArgs();
   if (!values.cacheInterval) {
-    return DEFAULT_CACHE_LIST;
+    return [];
   }
   return String(values.cacheInterval)
     .split(",")
@@ -214,7 +212,11 @@ export class WalkerMainService {
           }
 
           if (!payload.noCache) {
-            await self.cacheLogicService.execute(payload.cacheInterval, {
+            // --cacheInterval given, else the configured list (setConfig in the project)
+            const intervalList = payload.cacheInterval?.length
+              ? payload.cacheInterval
+              : getConfig().CC_CANDLE_CACHE_INTERVAL_LIST;
+            await self.cacheLogicService.execute(intervalList, {
               exchangeName,
               frameName,
               symbol,

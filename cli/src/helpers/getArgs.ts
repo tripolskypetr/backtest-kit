@@ -88,9 +88,10 @@ export const getArgs = singleshot(() => {
         type: "boolean",
         default: false,
       },
+      // empty: the services fall back to CC_CANDLE_CACHE_INTERVAL_LIST of the project config
       cacheInterval: {
         type: "string",
-        default: "1m, 15m, 30m, 1h, 4h",
+        default: "",
       },
       // pinescript entry
       editor: {

@@ -5,7 +5,7 @@ import { cacheCandles } from "../function/cache";
 import { waitForReady } from "../function/init";
 import { LauncherName } from "../interfaces/Launcher.interface";
 import { StrategyName } from "../interfaces/Strategy.interface";
-import { ExchangeName } from "../interfaces/Exchange.interface";
+import { CandleInterval, ExchangeName } from "../interfaces/Exchange.interface";
 import { FrameName } from "../interfaces/Frame.interface";
 import { compose, getErrorMessage, singleshot, Subject } from "functools-kit";
 import { exitEmitter } from "../config/emitters";
@@ -67,6 +67,17 @@ const LIVE_MODE_SYMBOL = Symbol.for("backtest-kit-mode-live");
  * flag the whole symbolList is launched as before.
  */
 const TICKER_SYMBOL = Symbol.for("backtest-kit-ticker");
+
+/**
+ * Global-registry symbol the backtest-kit CLI stamps onto globalThis from
+ * its `--backtest` handler when `--cacheInterval` is given: the value is the
+ * parsed interval list.
+ *
+ * With it set, {@link CACHE_CANDLES_FN} warms those intervals instead of
+ * GLOBAL_CONFIG.CC_CANDLE_CACHE_INTERVAL_LIST, so the CLI flag drives the
+ * launcher's cache the same way it drives the CLI's own pre-cache.
+ */
+const CACHE_INTERVAL_SYMBOL = Symbol.for("backtest-kit-cache-interval");
 
 /** Run mode the CLI flagged: the discriminator key of the launcher schema it selects */
 type LauncherMode = "backtest" | "paper" | "live";
@@ -281,9 +292,10 @@ const GET_FRAME_NAME_FN = async (
 };
 
 /**
- * Warms the candle cache for a backtest run: downloads and validates the
- * 1m candles of every traded symbol over the frame's historical window,
- * so the backtest itself never hits the exchange for data.
+ * Warms the candle cache for a backtest run: downloads the candles of every
+ * traded symbol over the frame's historical window for each interval of the
+ * CLI `--cacheInterval` list, or of GLOBAL_CONFIG.CC_CANDLE_CACHE_INTERVAL_LIST
+ * without the flag, so the backtest itself never hits the exchange for data.
  *
  * @param symbolList - Symbols the launcher is about to backtest
  * @param exchangeName - Exchange the candles are fetched from
@@ -295,14 +307,20 @@ const CACHE_CANDLES_FN = async (
   frameName: FrameName,
 ) => {
   const { startDate, endDate } = backtest.frameSchemaService.get(frameName);
+  // --cacheInterval from the CLI, else the configured list
+  const cliIntervalList = (globalThis as any)[CACHE_INTERVAL_SYMBOL];
+  const intervalList: CandleInterval[] =
+    cliIntervalList ?? GLOBAL_CONFIG.CC_CANDLE_CACHE_INTERVAL_LIST;
   for (const symbol of symbolList) {
-    await cacheCandles({
-      exchangeName,
-      from: startDate,
-      to: endDate,
-      interval: "1m",
-      symbol,
-    });
+    for (const interval of intervalList) {
+      await cacheCandles({
+        exchangeName,
+        from: startDate,
+        to: endDate,
+        interval,
+        symbol,
+      });
+    }
   }
 };
 
@@ -314,7 +332,8 @@ const CACHE_CANDLES_FN = async (
  * (explicit name or the FIRST registered one) and its strategy, exchange
  * and — for backtest mode — frame, each falling back to the single
  * registered schema when the launcher omits it. Backtest runs warm the
- * 1m candle cache over the frame window unless the schema opts out with
+ * candle cache (CC_CANDLE_CACHE_INTERVAL_LIST, or the CLI --cacheInterval list)
+ * over the frame window unless the schema opts out with
  * `cache: false` (the default comes from
  * GLOBAL_CONFIG.CC_LAUNCHER_CANDLE_CACHE_DEFAULT), then every symbol of symbolList is launched in the
  * background; paper and live modes both run the live pipeline.

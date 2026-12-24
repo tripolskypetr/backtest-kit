@@ -18,6 +18,9 @@ const BACKTEST_MODE_SYMBOL = Symbol.for("backtest-kit-mode-backtest");
 /** --symbol for Launcher.run: one custom symbol replaces the schema's symbolList */
 const TICKER_SYMBOL = Symbol.for("backtest-kit-ticker");
 
+/** --cacheInterval for Launcher.run: the intervals it warms instead of CC_CANDLE_CACHE_INTERVAL_LIST */
+const CACHE_INTERVAL_SYMBOL = Symbol.for("backtest-kit-cache-interval");
+
 const BEFORE_EXIT_FN = singleshot(async () => {
   process.off("SIGINT", BEFORE_EXIT_FN);
 
@@ -65,6 +68,13 @@ export const main = async () => {
 
   if (values.symbol) {
     Object.assign(globalThis, { [TICKER_SYMBOL]: values.symbol });
+  }
+
+  if (values.cacheInterval) {
+    const intervalList = String(values.cacheInterval)
+      .split(",")
+      .map((timeframe) => timeframe.trim());
+    Object.assign(globalThis, { [CACHE_INTERVAL_SYMBOL]: intervalList });
   }
 
   if (values.entry) {

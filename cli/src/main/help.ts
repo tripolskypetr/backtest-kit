@@ -33,7 +33,7 @@ Backtest flags:
   --strategy    <string>   Strategy name from addStrategySchema (default: first registered)
   --exchange    <string>   Exchange name from addExchangeSchema (default: first registered)
   --frame       <string>   Frame name from addFrameSchema (default: first registered)
-  --cacheInterval <string> Comma-separated intervals to pre-cache (default: "1m, 15m, 30m, 1h, 4h")
+  --cacheInterval <string> Comma-separated intervals to pre-cache (default: CC_CANDLE_CACHE_INTERVAL_LIST via setConfig, "1m")
   --noCache                Skip candle cache warming before the run
   --noFlush                Skip removing report/log/markdown/agent folders before backtest run
   --verbose                Log every candle fetch to stdout
@@ -43,7 +43,7 @@ Backtest flags:
 Walker flags (--walker):
 
   --symbol        <string>   Trading pair (default: BTCUSDT)
-  --cacheInterval <string>   Comma-separated intervals to pre-cache (default: "1m, 15m, 30m, 1h, 4h")
+  --cacheInterval <string>   Comma-separated intervals to pre-cache (default: CC_CANDLE_CACHE_INTERVAL_LIST via setConfig, "1m")
   --noCache                  Skip candle cache warming before the run
   --noFlush                  Skip removing report/log/markdown/agent folders before walker run
   --verbose                  Log every candle fetch to stdout

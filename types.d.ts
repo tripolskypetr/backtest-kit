@@ -7261,7 +7261,7 @@ interface ILauncherBacktestArgs extends ILauncherArgs {
     backtest: true;
     /** Timeframe bounding the run. Optional: defaults to the single registered frame; ambiguous (2+ registered) requires it */
     frameName?: FrameName;
-    /** Warm the 1m candle cache over the frame window before launching. Default: GLOBAL_CONFIG.CC_LAUNCHER_CANDLE_CACHE_DEFAULT */
+    /** Warm the candle cache (GLOBAL_CONFIG.CC_CANDLE_CACHE_INTERVAL_LIST, or the CLI --cacheInterval list) over the frame window before launching. Default: GLOBAL_CONFIG.CC_LAUNCHER_CANDLE_CACHE_DEFAULT */
     cache?: boolean;
 }
 /**
@@ -9813,10 +9813,20 @@ declare const GLOBAL_CONFIG: {
      */
     CC_ORDER_CLOSE_RETRY_ATTEMPTS: number;
     /**
+     * Candle intervals warmed into the cache before a backtest.
+     * Read by Launcher.run when the launcher caches (see CC_LAUNCHER_CANDLE_CACHE_DEFAULT)
+     * and by the CLI `--backtest` / `--walker` pre-cache when `--cacheInterval` is not given;
+     * an explicit `--cacheInterval` overrides it for that run, for the launcher too.
+     * Set it via setConfig in the project's config files to warm more intervals globally.
+     *
+     * Default: ["1m"] (the backtest reads 1m candles; higher intervals are warmed only on request)
+     */
+    CC_CANDLE_CACHE_INTERVAL_LIST: CandleInterval[];
+    /**
      * Candle cache warm-up default for launchers (`cache` in ILauncherBacktestArgs).
-     * When true, Launcher.run downloads and validates the 1m candles of every symbol
-     * of the launcher over the frame window BEFORE starting the backtest instances,
-     * so the run itself never hits the exchange for data.
+     * When true, Launcher.run downloads the candles of every CC_CANDLE_CACHE_INTERVAL_LIST
+     * interval for every symbol of the launcher over the frame window BEFORE starting the
+     * backtest instances, so the run itself never hits the exchange for data.
      * A launcher opts out of the default explicitly via `cache: false`.
      * Only backtest launchers read it — paper and live runs do not use frames.
      *
@@ -9995,6 +10005,7 @@ declare function getConfig(): {
     CC_ORDER_OPEN_RETRY_ATTEMPTS: number;
     CC_ORDER_CHECK_RETRY_ATTEMPTS: number;
     CC_ORDER_CLOSE_RETRY_ATTEMPTS: number;
+    CC_CANDLE_CACHE_INTERVAL_LIST: CandleInterval[];
     CC_LAUNCHER_CANDLE_CACHE_DEFAULT: boolean;
     CC_WORKER_CANDLE_CACHE_DEFAULT: boolean;
 };
@@ -10071,6 +10082,7 @@ declare function getDefaultConfig(): Readonly<{
     CC_ORDER_OPEN_RETRY_ATTEMPTS: number;
     CC_ORDER_CHECK_RETRY_ATTEMPTS: number;
     CC_ORDER_CLOSE_RETRY_ATTEMPTS: number;
+    CC_CANDLE_CACHE_INTERVAL_LIST: CandleInterval[];
     CC_LAUNCHER_CANDLE_CACHE_DEFAULT: boolean;
     CC_WORKER_CANDLE_CACHE_DEFAULT: boolean;
 }>;
