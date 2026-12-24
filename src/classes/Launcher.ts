@@ -56,6 +56,18 @@ const BACKTEST_MODE_SYMBOL = Symbol.for("backtest-kit-mode-backtest");
 const PAPER_MODE_SYMBOL = Symbol.for("backtest-kit-mode-paper");
 const LIVE_MODE_SYMBOL = Symbol.for("backtest-kit-mode-live");
 
+/**
+ * Global-registry symbol the backtest-kit CLI stamps onto globalThis from
+ * its `--backtest`, `--paper` and `--live` handlers when `--symbol` is given:
+ * the value is that symbol.
+ *
+ * With it set, {@link RUN_FN} launches that ONE symbol instead of the
+ * schema's symbolList — a custom symbol, not checked against the list, so
+ * a coin outside the schema can be tried without editing it. Without the
+ * flag the whole symbolList is launched as before.
+ */
+const TICKER_SYMBOL = Symbol.for("backtest-kit-ticker");
+
 /** Run mode the CLI flagged: the discriminator key of the launcher schema it selects */
 type LauncherMode = "backtest" | "paper" | "live";
 
@@ -352,7 +364,11 @@ const RUN_FN = async (launcherName?: LauncherName) => {
     METHOD_NAME_RUN,
   );
 
-  const { symbolList } = launcherSchema;
+  // --symbol from the CLI: one custom symbol replaces the schema's symbolList
+  const ticker = (globalThis as any)[TICKER_SYMBOL];
+  const symbolList: string[] = ticker
+    ? [String(ticker)]
+    : launcherSchema.symbolList;
   const disposeList: Dispose[] = [];
 
   if (isBacktest) {

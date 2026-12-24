@@ -14,6 +14,9 @@ const LAUNCHER_SYMBOL = Symbol.for("backtest-kit-launcher");
 /** Run mode flag for Launcher.run: without an explicit launcherName it picks a live launcher */
 const LIVE_MODE_SYMBOL = Symbol.for("backtest-kit-mode-live");
 
+/** --symbol for Launcher.run: one custom symbol replaces the schema's symbolList */
+const TICKER_SYMBOL = Symbol.for("backtest-kit-ticker");
+
 const BEFORE_EXIT_FN = singleshot(async () => {
   process.off("SIGINT", BEFORE_EXIT_FN);
 
@@ -57,6 +60,10 @@ export const main = async () => {
   }
 
   Object.assign(globalThis, { [LIVE_MODE_SYMBOL]: 1 });
+
+  if (values.symbol) {
+    Object.assign(globalThis, { [TICKER_SYMBOL]: values.symbol });
+  }
 
   if (values.entry) {
     return;
