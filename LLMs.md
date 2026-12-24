@@ -3228,7 +3228,7 @@ addStrategySchema({ strategyName: "dec_2025_strategy", getSignal: async (symbol,
 
 ## 35. Raw-library demos (no CLI)
 
-[`demo/*/src/index.mjs`](https://github.com/tripolskypetr/backtest-kit/tree/master/demo) are minimal single-file programs that use **the raw library directly** — no `@backtest-kit/cli`, no scaffold. They are the clearest reference for wiring the engine by hand. Each registers schemas, attaches listeners, and calls `Backtest.background` / `Live.background` itself. (`demo/broker` is CLI-based and excluded here.)
+[`demo/*/src/index.mjs`](https://github.com/tripolskypetr/backtest-kit/tree/master/demo) are minimal single-file programs that use **the raw library directly** — no `@backtest-kit/cli`, no scaffold. They are the clearest reference for wiring the engine by hand. Each registers schemas, attaches listeners, and calls `Backtest.background` / `Live.background` itself. (`demo/broker` and `demo/launcher` are CLI-based and excluded here.)
 
 A few APIs these demos exercise that are easy to miss:
 

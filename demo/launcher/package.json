@@ -1,0 +1,21 @@
+{
+  "name": "launcher",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "start": "node ./node_modules/@backtest-kit/cli/build/index.mjs",
+    "start:backtest": "npm start -- --backtest ./content/main_strategy.ts",
+    "start:backtest:symbol": "npm start -- --backtest --symbol ETHUSDT ./content/main_strategy.ts",
+    "start:backtest:intervals": "npm start -- --backtest --cacheInterval \"1m, 15m\" ./content/main_strategy.ts",
+    "start:backtest:nocache": "npm start -- --backtest --noCache ./content/main_strategy.ts",
+    "start:paper": "npm start -- --paper --ui ./content/main_strategy.ts"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "@backtest-kit/cli": "24.2.0"
+  }
+}

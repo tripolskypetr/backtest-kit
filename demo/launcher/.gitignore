@@ -1,0 +1,6 @@
+dump
+logs
+node_modules
+.DS_Store
+tmp
+error.txt
