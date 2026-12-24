@@ -3435,15 +3435,13 @@ const candles = await Exchange.getCandles("BTCUSDT", "15m", 4, { exchangeName: "
 `Worker.run` outside the CLI (the CLI blocks it): one file is both the parent and the forked child. With `cache: true` on the worker schema the parent downloads every interval of `GLOBAL_CONFIG.CC_CANDLE_CACHE_INTERVAL_LIST` (default `["1m"]`) over the frame window before forking, serialized by the global cache mutex; the child runs the symbols inline in `./job/<symbols>`. A synthetic exchange keeps it offline:
 
 ```typescript
-import { addWorkerSchema, setConfig, listenDoneBacktest, Worker } from "backtest-kit";
+import { addWorkerSchema, setConfig, Worker } from "backtest-kit";
 
 setConfig({ CC_CANDLE_CACHE_INTERVAL_LIST: ["1m", "15m"] }); // default: ["1m"]
 
 addWorkerSchema({ workerName: "demo-worker", backtest: true, cache: true }); // CC_WORKER_CANDLE_CACHE_DEFAULT is off
 
-listenDoneBacktest(() => process.exit(0)); // fires in the child; the IPC channel would keep both processes alive
-
-Worker.run(["BTCUSDT"]); // parent: warm 1m + 15m, then fork; child: run BTCUSDT inline
+Worker.run(["BTCUSDT"]); // parent: warm 1m + 15m, then fork; child: run BTCUSDT inline, release the IPC channel once settled, exit
 ```
 
 The store is cwd-relative: the parent writes `./dump/data/candle/...`, the child reads from `./job/BTCUSDT`, so the warm-up reaches the child only with a cwd-independent candle adapter.

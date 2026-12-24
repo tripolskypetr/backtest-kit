@@ -9,6 +9,7 @@ import { CandleInterval, ExchangeName } from "../interfaces/Exchange.interface";
 import { FrameName } from "../interfaces/Frame.interface";
 import { compose, getErrorMessage, singleshot } from "functools-kit";
 import { exitEmitter } from "../config/emitters";
+import { waitForDone } from "../function/shutdown";
 import { GLOBAL_CONFIG } from "../config/params";
 import { fork } from "child_process";
 import { mkdirSync, realpathSync } from "fs";
@@ -117,6 +118,27 @@ const EXIT_ORPHAN_FN = singleshot(() => {
   process.on("disconnect", () => {
     console.error("backtest-kit worker lost its parent process, exiting");
     process.exit(0);
+  });
+});
+
+/**
+ * Lets a worker child end with its runs: the IPC channel fork() opened is
+ * the one thing the child still holds once the runs are over, and the
+ * worker releases it by itself.
+ *
+ * The channel keeps the event loop alive for as long as it is referenced,
+ * so a backtest child whose runs have settled would sit there forever and
+ * the parent would wait for it. When every run of the child has settled
+ * (`waitForDone`), the channel is unref'd: it stays open, so the orphan
+ * guard above still sees the parent die, but it no longer holds the loop.
+ * The child then exits on its own with code 0 as soon as nothing else is
+ * alive, and the parent follows when its last child is gone. A live child
+ * never settles and keeps the channel. No `process.exit`, nothing to call
+ * from user code. Wrapped in singleshot so repeated run calls arm it once.
+ */
+const RELEASE_CHANNEL_FN = singleshot(() => {
+  waitForDone().then(() => {
+    process.channel?.unref();
   });
 });
 
@@ -612,6 +634,9 @@ export class WorkerUtils {
    *   symbols inline via Backtest.background or Live.background (paper
    *   and live modes both run the live pipeline), every other call is a
    *   no-op. No candle caching here — the parent already drained it.
+   *   Once its runs have settled the child unrefs its IPC channel, so the
+   *   process exits on its own when nothing else is alive, and the parent
+   *   follows when its last child is gone — nothing to call from user code.
    * - MANUAL SHARD (docker-compose): set `BACKTEST_KIT_WORKER_INDEX` by
    *   hand — one container per run call, nothing is forked. The matching
    *   call runs its symbols inline exactly like a forked child, except it
@@ -703,6 +728,7 @@ export class WorkerUtils {
 
     if (workerIndex !== null && IS_FORKED_FN()) {
       EXIT_ORPHAN_FN();
+      RELEASE_CHANNEL_FN();
     }
 
     if (workerIndex !== null && workerIndex !== callIndex) {

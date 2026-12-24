@@ -38963,6 +38963,9 @@ declare class WorkerUtils {
      *   symbols inline via Backtest.background or Live.background (paper
      *   and live modes both run the live pipeline), every other call is a
      *   no-op. No candle caching here — the parent already drained it.
+     *   Once its runs have settled the child unrefs its IPC channel, so the
+     *   process exits on its own when nothing else is alive, and the parent
+     *   follows when its last child is gone — nothing to call from user code.
      * - MANUAL SHARD (docker-compose): set `BACKTEST_KIT_WORKER_INDEX` by
      *   hand — one container per run call, nothing is forked. The matching
      *   call runs its symbols inline exactly like a forked child, except it
