@@ -4,7 +4,12 @@ import { singleshot } from "functools-kit";
 import notifyShutdown from "../utils/notifyShutdown";
 import cli from "../lib";
 import getEntry from "../helpers/getEntry";
-import notifyKill from "../utils/notifyKill";
+import notifyKill, { kill } from "../utils/notifyKill";
+import path from "path";
+import dotenv from "dotenv";
+
+/** Marker Launcher.run stamps onto globalThis: a launcher schema starts the symbols, the run goes the --entry way */
+const LAUNCHER_SYMBOL = Symbol.for("backtest-kit-launcher");
 
 const BEFORE_EXIT_FN = singleshot(async () => {
   process.off("SIGINT", BEFORE_EXIT_FN);
@@ -43,6 +48,35 @@ export const main = async () => {
     return;
   }
   if (values.entry) {
+    return;
+  }
+
+  // load the project before choosing the flow: a Launcher.run in the loader config sets the marker
+  {
+    const cwd = process.cwd();
+    dotenv.config({ path: path.join(cwd, '.env'), override: true, quiet: true });
+  }
+
+  await cli.configConnectionService.loadConfig("setup.config");
+
+  {
+    const loader = await cli.configConnectionService.loadConfig("loader.config");
+    try {
+      if (typeof loader === "function") {
+        await loader();
+      }
+      if (typeof loader?.loader === "function") {
+        await loader.loader();
+      }
+    } catch (error) {
+      console.error("Module loader failed", error);
+      kill(-1);
+      return;
+    }
+  }
+
+  // a launcher present: entry.ts takes the run
+  if (globalThis[LAUNCHER_SYMBOL]) {
     return;
   }
   await cli.liveMainService.connect();

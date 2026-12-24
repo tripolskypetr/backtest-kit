@@ -16,6 +16,9 @@ import dotenv from "dotenv";
 import { getEntrySubject } from "../config/emitters";
 import notifyKill, { kill } from "../utils/notifyKill";
 
+/** Marker Launcher.run stamps onto globalThis: a launcher schema starts the symbols, the run goes the --entry way */
+const LAUNCHER_SYMBOL = Symbol.for("backtest-kit-launcher");
+
 type Mode = "backtest" | "live" | "paper" | "walker" | "main";
 
 const MODE_MODULE: Record<Mode, string> = {
@@ -118,11 +121,24 @@ export const main = async () => {
 
   const { values } = getArgs();
 
-  if (!values.entry) {
-    return;
-  }
-
   const mode = resolveMode(values);
+
+  if (!values.entry) {
+    // no --entry: a Launcher.run in the loader config switches --backtest/--live/--paper here, the
+    // single-symbol handler loads the project, runs the loader and steps aside on the marker
+    if (mode !== "backtest" && mode !== "live" && mode !== "paper") {
+      return;
+    }
+    {
+      const cwd = process.cwd();
+      dotenv.config({ path: path.join(cwd, '.env'), override: true, quiet: true });
+    }
+    await cli.configConnectionService.loadConfig("setup.config");
+    await cli.configConnectionService.loadConfig("loader.config");
+    if (!globalThis[LAUNCHER_SYMBOL]) {
+      return;
+    }
+  }
 
   if (!mode) {
     console.error(
@@ -138,14 +154,15 @@ export const main = async () => {
     throw new Error("At least one entry point is required");
   }
 
-  {
-    const cwd = process.cwd();
-    dotenv.config({ path: path.join(cwd, '.env'), override: true, quiet: true });
-  }
+  // explicit --entry: load the project here; on the launcher switch the mode handler already ran the loader
+  if (values.entry) {
+    {
+      const cwd = process.cwd();
+      dotenv.config({ path: path.join(cwd, '.env'), override: true, quiet: true });
+    }
 
-  await cli.configConnectionService.loadConfig("setup.config");
+    await cli.configConnectionService.loadConfig("setup.config");
 
-  {
     const loader = await cli.configConnectionService.loadConfig("loader.config");
     try {
       if (typeof loader === "function") {
@@ -159,6 +176,15 @@ export const main = async () => {
       kill(-1);
       return;
     }
+  }
+
+  // the walker starts the strategies itself: a launcher would start them a second time
+  if (mode === "walker" && globalThis[LAUNCHER_SYMBOL]) {
+    console.error(
+      "Launcher.run is not supported with --walker: the walker starts the strategies itself",
+    );
+    kill(1);
+    return;
   }
 
   {

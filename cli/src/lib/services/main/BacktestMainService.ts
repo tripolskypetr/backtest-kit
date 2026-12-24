@@ -24,11 +24,7 @@ import notifyVerbose from "../../../utils/notifyVerbose";
 import ModuleConnectionService from "../connection/ModuleConnectionService";
 import ConfigService from "../core/ConfigService";
 import { Setup } from "../../../classes/Setup";
-import path from "path";
-import dotenv from "dotenv";
-import ConfigConnectionService from "../connection/ConfigConnectionService";
 import { getEntrySubject } from "../../../config/emitters";
-import { kill } from "../../../utils/notifyKill";
 
 // Must match the getArgs --cacheInterval default ("1m, 15m, 30m, 1h, 4h"):
 // this fallback is only reachable with an explicit --cacheInterval ""
@@ -74,10 +70,6 @@ export class BacktestMainService {
     TYPES.moduleConnectionService,
   );
 
-  private configConnectionService = inject<ConfigConnectionService>(
-    TYPES.configConnectionService,
-  );
-
   public run = singleshot(
     async (payload: {
       entryPoint: string;
@@ -92,29 +84,6 @@ export class BacktestMainService {
       this.loggerService.log("backtestMainService run", {
         payload,
       });
-
-      {
-        const cwd = process.cwd();
-        dotenv.config({ path: path.join(cwd, '.env'), override: true, quiet: true });
-      }
-
-      await this.configConnectionService.loadConfig("setup.config");
-
-      {
-        const loader = await this.configConnectionService.loadConfig("loader.config");
-        try {
-          if (typeof loader === "function") {
-            await loader();
-          }
-          if (typeof loader?.loader === "function") {
-            await loader.loader();
-          }
-        } catch (error) {
-          console.error("Module loader failed", error);
-          kill(-1);
-          return;
-        }
-      }
 
       {
         await this.configService.waitForInit();

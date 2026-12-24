@@ -15,6 +15,18 @@ const METHOD_NAME_RUN = "LauncherUtils.run";
 const METHOD_NAME_LISTEN = "LauncherUtils.listen";
 
 /**
+ * Global-registry symbol Launcher.run stamps onto globalThis.
+ *
+ * Symbol.for resolves to the SAME symbol from any module or bundle, so the
+ * backtest-kit CLI reads it across package copies after the project's loader
+ * config was imported: a set flag means a launcher schema starts the symbols
+ * itself, so the CLI runs `--backtest`/`--live`/`--paper` the `--entry` way
+ * instead of starting its own `--symbol` run next to the launcher (the same
+ * symbol would start twice), and refuses `--walker`.
+ */
+const LAUNCHER_SYMBOL = Symbol.for("backtest-kit-launcher");
+
+/**
  * Type alias for a generic function signature.
  *
  * Represents any function that takes any number of arguments and returns any type.
@@ -349,6 +361,8 @@ export class LauncherUtils {
     backtest.loggerService.info(METHOD_NAME_RUN, {
       launcherName,
     });
+
+    Object.assign(globalThis, { [LAUNCHER_SYMBOL]: 1 });
 
     let isStopped = false;
     let disposeFn = () => {

@@ -20,11 +20,7 @@ import notifyVerbose from "../../../utils/notifyVerbose";
 import ModuleConnectionService from "../connection/ModuleConnectionService";
 import ConfigService from "../core/ConfigService";
 import { Setup } from "../../../classes/Setup";
-import path from "path";
-import dotenv from "dotenv";
-import ConfigConnectionService from "../connection/ConfigConnectionService";
 import { getEntrySubject } from "../../../config/emitters";
-import { kill } from "../../../utils/notifyKill";
 
 export class PaperMainService {
   private loggerService = inject<LoggerService>(TYPES.loggerService);
@@ -49,10 +45,6 @@ export class PaperMainService {
     TYPES.moduleConnectionService,
   );
 
-  private configConnectionService = inject<ConfigConnectionService>(
-    TYPES.configConnectionService,
-  );
-
   public run = singleshot(
     async (payload: {
       entryPoint: string;
@@ -62,29 +54,6 @@ export class PaperMainService {
       verbose: boolean;
     }) => {
       this.loggerService.log("paperMainService init");
-
-      {
-        const cwd = process.cwd();
-        dotenv.config({ path: path.join(cwd, '.env'), override: true, quiet: true });
-      }
-
-      await this.configConnectionService.loadConfig("setup.config");
-
-      {
-        const loader = await this.configConnectionService.loadConfig("loader.config");
-        try {
-          if (typeof loader === "function") {
-            await loader();
-          }
-          if (typeof loader?.loader === "function") {
-            await loader.loader();
-          }
-        } catch (error) {
-          console.error("Module loader failed", error);
-          kill(-1);
-          return;
-        }
-      }
 
       {
         await this.configService.waitForInit();
