@@ -655,7 +655,8 @@ export const GLOBAL_CONFIG = {
 
   /**
    * Candle intervals warmed into the cache before a backtest.
-   * Read by Launcher.run when the launcher caches (see CC_LAUNCHER_CANDLE_CACHE_DEFAULT)
+   * Read by Launcher.run when the launcher caches (see CC_LAUNCHER_CANDLE_CACHE_DEFAULT),
+   * by the parent of Worker.run when the worker caches (see CC_WORKER_CANDLE_CACHE_DEFAULT)
    * and by the CLI `--backtest` / `--walker` pre-cache when `--cacheInterval` is not given;
    * an explicit `--cacheInterval` overrides it for that run, for the launcher too.
    * Set it via setConfig in the project's config files to warm more intervals globally.
@@ -679,7 +680,7 @@ export const GLOBAL_CONFIG = {
 
   /**
    * Candle cache warm-up default for workers (`cache` in IWorkerBacktestArgs).
-   * When true, the PARENT of Worker.run downloads the 1m candles over the frame
+   * When true, the PARENT of Worker.run downloads the CC_CANDLE_CACHE_INTERVAL_LIST candles over the frame
    * window before forking (a manual docker-compose shard warms its own cache
    * instead, having no parent); downloads of all run calls are serialized by a
    * global mutex and NO child starts until every queued download completes.

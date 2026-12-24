@@ -1,0 +1,6 @@
+node_modules
+dump
+job
+.env
+.DS_Store
+error.txt

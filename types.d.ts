@@ -7342,7 +7342,7 @@ interface IWorkerBacktestArgs extends IWorkerArgs {
     backtest: true;
     /** Timeframe bounding the run. Optional: defaults to the single registered frame; ambiguous (2+ registered) requires it */
     frameName?: FrameName;
-    /** Warm the 1m candle cache over the frame window in the PARENT before forking (a manual docker-compose shard warms its own instead); downloads of all Worker.run calls are serialized by a global mutex and no child starts until every queued download completes. Default: GLOBAL_CONFIG.CC_WORKER_CANDLE_CACHE_DEFAULT (false — the cache directory is cwd-relative and children run in their own ./job directories, so enable only when candles are read from a cwd-independent source) */
+    /** Warm the candle cache (GLOBAL_CONFIG.CC_CANDLE_CACHE_INTERVAL_LIST) over the frame window in the PARENT before forking (a manual docker-compose shard warms its own instead); downloads of all Worker.run calls are serialized by a global mutex and no child starts until every queued download completes. Default: GLOBAL_CONFIG.CC_WORKER_CANDLE_CACHE_DEFAULT (false — the cache directory is cwd-relative and children run in their own ./job directories, so enable only when candles are read from a cwd-independent source) */
     cache?: boolean;
 }
 /**
@@ -9814,7 +9814,8 @@ declare const GLOBAL_CONFIG: {
     CC_ORDER_CLOSE_RETRY_ATTEMPTS: number;
     /**
      * Candle intervals warmed into the cache before a backtest.
-     * Read by Launcher.run when the launcher caches (see CC_LAUNCHER_CANDLE_CACHE_DEFAULT)
+     * Read by Launcher.run when the launcher caches (see CC_LAUNCHER_CANDLE_CACHE_DEFAULT),
+     * by the parent of Worker.run when the worker caches (see CC_WORKER_CANDLE_CACHE_DEFAULT)
      * and by the CLI `--backtest` / `--walker` pre-cache when `--cacheInterval` is not given;
      * an explicit `--cacheInterval` overrides it for that run, for the launcher too.
      * Set it via setConfig in the project's config files to warm more intervals globally.
@@ -9836,7 +9837,7 @@ declare const GLOBAL_CONFIG: {
     CC_LAUNCHER_CANDLE_CACHE_DEFAULT: boolean;
     /**
      * Candle cache warm-up default for workers (`cache` in IWorkerBacktestArgs).
-     * When true, the PARENT of Worker.run downloads the 1m candles over the frame
+     * When true, the PARENT of Worker.run downloads the CC_CANDLE_CACHE_INTERVAL_LIST candles over the frame
      * window before forking (a manual docker-compose shard warms its own cache
      * instead, having no parent); downloads of all run calls are serialized by a
      * global mutex and NO child starts until every queued download completes.
@@ -38943,8 +38944,8 @@ declare class WorkerUtils {
      * keep their order. The magic is role detection, no branching needed in
      * user code:
      *
-     * - PARENT (no worker environment): for backtest mode appends the 1m
-     *   candle cache download to the GLOBAL cache mutex (opt-in via
+     * - PARENT (no worker environment): for backtest mode appends the
+     *   candle cache download (CC_CANDLE_CACHE_INTERVAL_LIST) to the GLOBAL cache mutex (opt-in via
      *   GLOBAL_CONFIG.CC_WORKER_CANDLE_CACHE_DEFAULT or `cache` on the schema,
      *   off by default), then waits until
      *   EVERY queued download in the process has finished — no child

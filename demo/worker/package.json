@@ -1,0 +1,12 @@
+{
+  "name": "worker",
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "start": "node ./src/index.mjs",
+    "start:intervals": "CACHE_LIST=1m,15m node ./src/index.mjs"
+  },
+  "dependencies": {
+    "backtest-kit": "24.2.0"
+  }
+}

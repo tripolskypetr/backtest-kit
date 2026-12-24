@@ -5,7 +5,7 @@ import { cacheCandles } from "../function/cache";
 import { waitForReady } from "../function/init";
 import { IWorkerRunParams, WorkerName } from "../interfaces/Worker.interface";
 import { StrategyName } from "../interfaces/Strategy.interface";
-import { ExchangeName } from "../interfaces/Exchange.interface";
+import { CandleInterval, ExchangeName } from "../interfaces/Exchange.interface";
 import { FrameName } from "../interfaces/Frame.interface";
 import { compose, getErrorMessage, singleshot } from "functools-kit";
 import { exitEmitter } from "../config/emitters";
@@ -289,9 +289,9 @@ const GET_WORKER_PATH_FN = (source: string): string => {
 };
 
 /**
- * Downloads and validates the 1m candles of every given symbol over the
- * frame's historical window, so the forked children never hit the
- * exchange for data.
+ * Downloads the candles of every given symbol over the frame's historical
+ * window for each interval of GLOBAL_CONFIG.CC_CANDLE_CACHE_INTERVAL_LIST,
+ * so the forked children never hit the exchange for data.
  *
  * Never called directly from a run — downloads enter the global
  * {@link CACHE_BARRIER} chain via {@link ENQUEUE_CACHE_FN} so they are
@@ -307,14 +307,18 @@ const CACHE_CANDLES_FN = async (
   frameName: FrameName,
 ) => {
   const { startDate, endDate } = backtest.frameSchemaService.get(frameName);
+  // the configured interval list: the worker has no CLI flag, the project sets it via setConfig
+  const intervalList: CandleInterval[] = GLOBAL_CONFIG.CC_CANDLE_CACHE_INTERVAL_LIST;
   for (const symbol of symbolList) {
-    await cacheCandles({
-      exchangeName,
-      from: startDate,
-      to: endDate,
-      interval: "1m",
-      symbol,
-    });
+    for (const interval of intervalList) {
+      await cacheCandles({
+        exchangeName,
+        from: startDate,
+        to: endDate,
+        interval,
+        symbol,
+      });
+    }
   }
 };
 
@@ -455,7 +459,7 @@ const RUN_SYMBOLS_FN = async (
  * Mirrors the resolution flow up to the launch step — resolve the worker
  * (explicit name or the FIRST registered one), validate, fire
  * onWaitForInit, wait for the registries. For backtest mode it then
- * appends the 1m candle download over the frame window to the global
+ * appends the candle download (CC_CANDLE_CACHE_INTERVAL_LIST) over the frame window to the global
  * {@link CACHE_BARRIER} — only when caching is enabled
  * (GLOBAL_CONFIG.CC_WORKER_CANDLE_CACHE_DEFAULT, or `cache` on the schema;
  * OFF by default): the candle cache directory is cwd-relative, children
@@ -590,8 +594,8 @@ export class WorkerUtils {
    * keep their order. The magic is role detection, no branching needed in
    * user code:
    *
-   * - PARENT (no worker environment): for backtest mode appends the 1m
-   *   candle cache download to the GLOBAL cache mutex (opt-in via
+   * - PARENT (no worker environment): for backtest mode appends the
+   *   candle cache download (CC_CANDLE_CACHE_INTERVAL_LIST) to the GLOBAL cache mutex (opt-in via
    *   GLOBAL_CONFIG.CC_WORKER_CANDLE_CACHE_DEFAULT or `cache` on the schema,
    *   off by default), then waits until
    *   EVERY queued download in the process has finished — no child
