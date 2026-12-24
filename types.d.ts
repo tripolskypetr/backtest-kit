@@ -7261,7 +7261,7 @@ interface ILauncherBacktestArgs extends ILauncherArgs {
     backtest: true;
     /** Timeframe bounding the run. Optional: defaults to the single registered frame; ambiguous (2+ registered) requires it */
     frameName?: FrameName;
-    /** Warm the candle cache (GLOBAL_CONFIG.CC_CANDLE_CACHE_INTERVAL_LIST, or the CLI --cacheInterval list) over the frame window before launching. Default: GLOBAL_CONFIG.CC_LAUNCHER_CANDLE_CACHE_DEFAULT */
+    /** Warm the candle cache (GLOBAL_CONFIG.CC_CANDLE_CACHE_INTERVAL_LIST, or the CLI --cacheInterval list) over the frame window before launching. Default: GLOBAL_CONFIG.CC_LAUNCHER_CANDLE_CACHE_DEFAULT; the CLI --noCache flag skips the warm-up over both */
     cache?: boolean;
 }
 /**
@@ -9828,7 +9828,8 @@ declare const GLOBAL_CONFIG: {
      * When true, Launcher.run downloads the candles of every CC_CANDLE_CACHE_INTERVAL_LIST
      * interval for every symbol of the launcher over the frame window BEFORE starting the
      * backtest instances, so the run itself never hits the exchange for data.
-     * A launcher opts out of the default explicitly via `cache: false`.
+     * A launcher opts out of the default explicitly via `cache: false`; the CLI
+     * `--noCache` flag skips the warm-up over both the schema and this default.
      * Only backtest launchers read it — paper and live runs do not use frames.
      *
      * Default: true (warm the cache; the launcher runs in the caller's own process,

@@ -670,7 +670,8 @@ export const GLOBAL_CONFIG = {
    * When true, Launcher.run downloads the candles of every CC_CANDLE_CACHE_INTERVAL_LIST
    * interval for every symbol of the launcher over the frame window BEFORE starting the
    * backtest instances, so the run itself never hits the exchange for data.
-   * A launcher opts out of the default explicitly via `cache: false`.
+   * A launcher opts out of the default explicitly via `cache: false`; the CLI
+   * `--noCache` flag skips the warm-up over both the schema and this default.
    * Only backtest launchers read it — paper and live runs do not use frames.
    *
    * Default: true (warm the cache; the launcher runs in the caller's own process,

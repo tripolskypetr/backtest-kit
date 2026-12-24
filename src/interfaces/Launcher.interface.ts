@@ -46,7 +46,7 @@ export interface ILauncherBacktestArgs extends ILauncherArgs {
     backtest: true;
     /** Timeframe bounding the run. Optional: defaults to the single registered frame; ambiguous (2+ registered) requires it */
     frameName?: FrameName;
-    /** Warm the candle cache (GLOBAL_CONFIG.CC_CANDLE_CACHE_INTERVAL_LIST, or the CLI --cacheInterval list) over the frame window before launching. Default: GLOBAL_CONFIG.CC_LAUNCHER_CANDLE_CACHE_DEFAULT */
+    /** Warm the candle cache (GLOBAL_CONFIG.CC_CANDLE_CACHE_INTERVAL_LIST, or the CLI --cacheInterval list) over the frame window before launching. Default: GLOBAL_CONFIG.CC_LAUNCHER_CANDLE_CACHE_DEFAULT; the CLI --noCache flag skips the warm-up over both */
     cache?: boolean;
 }
 

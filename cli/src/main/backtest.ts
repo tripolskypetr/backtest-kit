@@ -21,6 +21,9 @@ const TICKER_SYMBOL = Symbol.for("backtest-kit-ticker");
 /** --cacheInterval for Launcher.run: the intervals it warms instead of CC_CANDLE_CACHE_INTERVAL_LIST */
 const CACHE_INTERVAL_SYMBOL = Symbol.for("backtest-kit-cache-interval");
 
+/** --noCache for Launcher.run: skips its candle warm-up over the schema's `cache` and the global default */
+const NO_CACHE_SYMBOL = Symbol.for("backtest-kit-no-cache");
+
 const BEFORE_EXIT_FN = singleshot(async () => {
   process.off("SIGINT", BEFORE_EXIT_FN);
 
@@ -75,6 +78,10 @@ export const main = async () => {
       .split(",")
       .map((timeframe) => timeframe.trim());
     Object.assign(globalThis, { [CACHE_INTERVAL_SYMBOL]: intervalList });
+  }
+
+  if (values.noCache) {
+    Object.assign(globalThis, { [NO_CACHE_SYMBOL]: 1 });
   }
 
   if (values.entry) {

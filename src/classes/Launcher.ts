@@ -79,6 +79,16 @@ const TICKER_SYMBOL = Symbol.for("backtest-kit-ticker");
  */
 const CACHE_INTERVAL_SYMBOL = Symbol.for("backtest-kit-cache-interval");
 
+/**
+ * Global-registry symbol the backtest-kit CLI stamps onto globalThis from
+ * its `--backtest` handler when `--noCache` is given.
+ *
+ * With it set, {@link RUN_FN} skips the candle cache warm-up no matter what
+ * the launcher schema (`cache`) or GLOBAL_CONFIG.CC_LAUNCHER_CANDLE_CACHE_DEFAULT
+ * say: the CLI flag wins over both.
+ */
+const NO_CACHE_SYMBOL = Symbol.for("backtest-kit-no-cache");
+
 /** Run mode the CLI flagged: the discriminator key of the launcher schema it selects */
 type LauncherMode = "backtest" | "paper" | "live";
 
@@ -335,7 +345,8 @@ const CACHE_CANDLES_FN = async (
  * candle cache (CC_CANDLE_CACHE_INTERVAL_LIST, or the CLI --cacheInterval list)
  * over the frame window unless the schema opts out with
  * `cache: false` (the default comes from
- * GLOBAL_CONFIG.CC_LAUNCHER_CANDLE_CACHE_DEFAULT), then every symbol of symbolList is launched in the
+ * GLOBAL_CONFIG.CC_LAUNCHER_CANDLE_CACHE_DEFAULT) or the CLI passes --noCache,
+ * then every symbol of symbolList is launched in the
  * background; paper and live modes both run the live pipeline.
  *
  * Collects the dispose function of every started instance and composes
@@ -396,7 +407,9 @@ const RUN_FN = async (launcherName?: LauncherName) => {
       "cache" in launcherSchema && launcherSchema.cache !== undefined
         ? launcherSchema.cache
         : GLOBAL_CONFIG.CC_LAUNCHER_CANDLE_CACHE_DEFAULT;
-    if (isCache) {
+    // --noCache from the CLI wins over the schema and the global default
+    const isNoCache = Boolean((globalThis as any)[NO_CACHE_SYMBOL]);
+    if (isCache && !isNoCache) {
       await CACHE_CANDLES_FN(symbolList, exchangeName, frameName);
     }
     for (const symbol of symbolList) {
