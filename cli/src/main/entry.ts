@@ -19,27 +19,20 @@ import notifyKill, { kill } from "../utils/notifyKill";
 /** Marker Launcher.run stamps onto globalThis: a launcher schema starts the symbols, the run goes the --entry way */
 const LAUNCHER_SYMBOL = Symbol.for("backtest-kit-launcher");
 
-/** Marker for Launcher.run in the loader config: --main runs an arbitrary file with no trading harness, the launcher returns without starting anything */
-const TOOLING_SYMBOL = Symbol.for("backtest-kit-tooling");
-
-type Mode = "backtest" | "live" | "paper" | "walker" | "main";
+type Mode = "backtest" | "live" | "paper" | "walker";
 
 const MODE_MODULE: Record<Mode, string> = {
   backtest: "backtest.module",
   live: "live.module",
   paper: "paper.module",
   walker: "walker.module",
-  main: "main.module",
 };
 
-const MODE_LIST: Mode[] = ["backtest", "live", "paper", "walker", "main"];
+const MODE_LIST: Mode[] = ["backtest", "live", "paper", "walker"];
 
 const resolveMode = (values: Record<string, unknown>): Mode | null => {
   if (MODE_LIST.filter((mode) => values[mode]).length > 1) {
     return null;
-  }
-  if (values.main) {
-    return "main";
   }
   if (values.backtest) {
     return "backtest";
@@ -90,18 +83,11 @@ const stopWalkerList = async () => {
   }
 };
 
-const stopMain = async () => {
-  await stopBacktestList();
-  await stopLiveList();
-  await stopWalkerList();
-};
-
 const MODE_STOP: Record<Mode, () => Promise<void>> = {
   backtest: stopBacktestList,
   live: stopLiveList,
   paper: stopLiveList,
   walker: stopWalkerList,
-  main: stopMain,
 };
 
 const createGracefulShutdown = (mode: Mode) => {
@@ -124,6 +110,11 @@ export const main = async () => {
 
   const { values } = getArgs();
 
+  // --main takes precedence: main.ts runs the file, --entry is ignored
+  if (values.main) {
+    return;
+  }
+
   const mode = resolveMode(values);
 
   if (!values.entry) {
@@ -145,7 +136,7 @@ export const main = async () => {
 
   if (!mode) {
     console.error(
-      "--entry requires exactly one of --backtest, --live, --paper, --walker, --main",
+      "--entry requires exactly one of --backtest, --live, --paper, --walker",
     );
     kill(1);
     return;
@@ -153,15 +144,12 @@ export const main = async () => {
 
   const entryPoints = getPositionals();
 
-  if (mode !== "main" && !entryPoints.length) {
+  if (!entryPoints.length) {
     throw new Error("At least one entry point is required");
   }
 
   // explicit --entry: load the project here; on the launcher switch the mode handler already ran the loader
   if (values.entry) {
-    if (mode === "main") {
-      Object.assign(globalThis, { [TOOLING_SYMBOL]: 1 });
-    }
     {
       const cwd = process.cwd();
       dotenv.config({ path: path.join(cwd, '.env'), override: true, quiet: true });
@@ -233,10 +221,6 @@ export const main = async () => {
   for (const entryPoint of entryPoints) {
     absolutePath = path.resolve(cwd, entryPoint);
     await cli.resolveService.attachEntry(absolutePath);
-  }
-
-  if (mode === "main") {
-    return;
   }
 
   await getEntrySubject().next(absolutePath);

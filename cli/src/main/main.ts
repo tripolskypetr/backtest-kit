@@ -80,10 +80,7 @@ export const main = async () => {
     return;
   }
 
-  if (values.entry) {
-    return;
-  }
-
+  // --main takes precedence: --entry is ignored, entry.ts steps aside
   const [entryPoint = null] = getPositionals();
 
   if (!entryPoint) {
