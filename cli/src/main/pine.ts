@@ -8,6 +8,9 @@ import { CandleInterval, listExchangeSchema } from "backtest-kit";
 import path from "path";
 import dotenv from "dotenv";
 
+/** Marker for Launcher.run in the loader config: a tool owns the process, the launcher returns without starting anything */
+const TOOLING_SYMBOL = Symbol.for("backtest-kit-tooling");
+
 const EXTRACT_ROWS_FN = (plots: Record<string, { data: { value: unknown; time: number }[] }>, schema: Record<string, string>) => {
   const keys = Object.keys(schema);
   const dataLength = keys
@@ -52,6 +55,8 @@ export const main = async () => {
   }
 
   const source = await cli.resolveService.attachPine(entryPoint);
+
+  Object.assign(globalThis, { [TOOLING_SYMBOL]: 1 });
 
   {
     const cwd = process.cwd();

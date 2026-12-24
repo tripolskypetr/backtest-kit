@@ -27,6 +27,21 @@ const METHOD_NAME_LISTEN = "LauncherUtils.listen";
 const LAUNCHER_SYMBOL = Symbol.for("backtest-kit-launcher");
 
 /**
+ * Global-registry symbol the backtest-kit CLI stamps onto globalThis from its
+ * tooling entries (`--pine`, `--dump`, `--pnldebug`, `--brokerdebug`,
+ * `--sweep`, `--editor`, `--main`) and from the programmatic `run()`.
+ *
+ * Those entries load the project's loader config too, so a `Launcher.run()`
+ * in it fires there as well — but nothing of theirs is a launch: the tool
+ * does its own work, `--main` runs an arbitrary file with the module wiring
+ * and no trading harness, `run()` starts its own single symbol. With the flag
+ * set, {@link RUN_FN} returns right after waitForReady without resolving the
+ * schemas or starting anything, instead of timing out and failing the tool
+ * through exitEmitter.
+ */
+const TOOLING_SYMBOL = Symbol.for("backtest-kit-tooling");
+
+/**
  * Type alias for a generic function signature.
  *
  * Represents any function that takes any number of arguments and returns any type.
@@ -244,6 +259,11 @@ const RUN_FN = async (launcherName?: LauncherName) => {
 
   await listenSubject.next();
   await waitForReady(false);
+
+  if ((globalThis as any)[TOOLING_SYMBOL]) {
+    backtest.loggerService.info(`${METHOD_NAME_RUN} skipped: CLI tooling owns the process`);
+    return () => {};
+  }
 
   const resolvedName = await GET_LAUNCHER_NAME_FN(
     launcherName,

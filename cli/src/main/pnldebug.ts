@@ -8,6 +8,9 @@ import { CandleInterval, listExchangeSchema } from "backtest-kit";
 import path from "path";
 import dotenv from "dotenv";
 
+/** Marker for Launcher.run in the loader config: a tool owns the process, the launcher returns without starting anything */
+const TOOLING_SYMBOL = Symbol.for("backtest-kit-tooling");
+
 export const main = async () => {
   if (!getEntry(import.meta.url)) {
     return;
@@ -18,6 +21,8 @@ export const main = async () => {
   if (!values.pnldebug) {
     return;
   }
+
+  Object.assign(globalThis, { [TOOLING_SYMBOL]: 1 });
 
   {
     const cwd = process.cwd();

@@ -8,6 +8,9 @@ import cli from "../lib";
 import path from "path";
 import dotenv from "dotenv";
 
+/** Marker for Launcher.run in the loader config: a tool owns the process, the launcher returns without starting anything */
+const TOOLING_SYMBOL = Symbol.for("backtest-kit-tooling");
+
 const SIMULATOR_NAME = "cli_sweep";
 
 /**
@@ -191,6 +194,8 @@ export const main = async () => {
       ideas.push(idea);
     }
   }
+
+  Object.assign(globalThis, { [TOOLING_SYMBOL]: 1 });
 
   {
     const cwd = process.cwd();

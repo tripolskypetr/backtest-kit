@@ -15,6 +15,9 @@ import path from "path";
 import dotenv from "dotenv";
 import notifyKill, { kill } from "../utils/notifyKill";
 
+/** Marker for Launcher.run in the loader config: --main runs an arbitrary file with the module wiring and no trading harness, the launcher returns without starting anything */
+const TOOLING_SYMBOL = Symbol.for("backtest-kit-tooling");
+
 const stopBacktestList = async () => {
   for (const item of await Backtest.list()) {
     if (item.status === "fulfilled") {
@@ -86,6 +89,8 @@ export const main = async () => {
   if (!entryPoint) {
     throw new Error("Entry point is required");
   }
+
+  Object.assign(globalThis, { [TOOLING_SYMBOL]: 1 });
 
   {
     const cwd = process.cwd();

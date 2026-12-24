@@ -7,6 +7,9 @@ import { kill } from "../utils/notifyKill";
 import path from "path";
 import dotenv from "dotenv";
 
+/** Marker for Launcher.run in the loader config: run() starts its own single symbol, the launcher returns without starting anything */
+const TOOLING_SYMBOL = Symbol.for("backtest-kit-tooling");
+
 type PayloadBacktest = Parameters<typeof cli.backtestMainService.run>[0];
 type PayloadPaper = Parameters<typeof cli.paperMainService.run>[0];
 type PayloadLive = Parameters<typeof cli.liveMainService.run>[0];
@@ -30,6 +33,8 @@ export async function run(mode: Mode, args: Args) {
     }
     _is_started = true;
   }
+
+  Object.assign(globalThis, { [TOOLING_SYMBOL]: 1 });
 
   // the services do not load the project themselves: .env, setup.config, then loader.config
   {

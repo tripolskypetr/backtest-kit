@@ -19,6 +19,9 @@ import notifyKill, { kill } from "../utils/notifyKill";
 /** Marker Launcher.run stamps onto globalThis: a launcher schema starts the symbols, the run goes the --entry way */
 const LAUNCHER_SYMBOL = Symbol.for("backtest-kit-launcher");
 
+/** Marker for Launcher.run in the loader config: --main runs an arbitrary file with no trading harness, the launcher returns without starting anything */
+const TOOLING_SYMBOL = Symbol.for("backtest-kit-tooling");
+
 type Mode = "backtest" | "live" | "paper" | "walker" | "main";
 
 const MODE_MODULE: Record<Mode, string> = {
@@ -156,6 +159,9 @@ export const main = async () => {
 
   // explicit --entry: load the project here; on the launcher switch the mode handler already ran the loader
   if (values.entry) {
+    if (mode === "main") {
+      Object.assign(globalThis, { [TOOLING_SYMBOL]: 1 });
+    }
     {
       const cwd = process.cwd();
       dotenv.config({ path: path.join(cwd, '.env'), override: true, quiet: true });

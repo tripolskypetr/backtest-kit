@@ -22,6 +22,9 @@ import cli from "../lib";
 import path from "path";
 import dotenv from "dotenv";
 
+/** Marker for Launcher.run in the loader config: a tool owns the process, the launcher returns without starting anything */
+const TOOLING_SYMBOL = Symbol.for("backtest-kit-tooling");
+
 const getBroker = singleshot(() => {
   // Reaches into BrokerAdapter internals on purpose: the public commit*
   // methods skip when payload.backtest=true and require enable(), while
@@ -177,6 +180,8 @@ export const main = async () => {
   if (!values.brokerdebug) {
     return;
   }
+
+  Object.assign(globalThis, { [TOOLING_SYMBOL]: 1 });
 
   {
     const cwd = process.cwd();
