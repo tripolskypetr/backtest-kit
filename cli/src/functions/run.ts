@@ -3,6 +3,9 @@ import cli from "../lib";
 import * as backtest from "../main/backtest";
 import * as paper from "../main/paper";
 import * as live from "../main/live";
+import { kill } from "../utils/notifyKill";
+import path from "path";
+import dotenv from "dotenv";
 
 type PayloadBacktest = Parameters<typeof cli.backtestMainService.run>[0];
 type PayloadPaper = Parameters<typeof cli.paperMainService.run>[0];
@@ -27,6 +30,31 @@ export async function run(mode: Mode, args: Args) {
     }
     _is_started = true;
   }
+
+  // the services do not load the project themselves: .env, setup.config, then loader.config
+  {
+    const cwd = process.cwd();
+    dotenv.config({ path: path.join(cwd, '.env'), override: true, quiet: true });
+  }
+
+  await cli.configConnectionService.loadConfig("setup.config");
+
+  {
+    const loader = await cli.configConnectionService.loadConfig("loader.config");
+    try {
+      if (typeof loader === "function") {
+        await loader();
+      }
+      if (typeof loader?.loader === "function") {
+        await loader.loader();
+      }
+    } catch (error) {
+      console.error("Module loader failed", error);
+      kill(-1);
+      return;
+    }
+  }
+
   if (mode === "backtest") {
     await cli.backtestMainService.run(<PayloadBacktest>args);
     backtest.listenGracefulShutdown();
