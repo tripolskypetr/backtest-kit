@@ -11,6 +11,9 @@ import dotenv from "dotenv";
 /** Marker Launcher.run stamps onto globalThis: a launcher schema starts the symbols, the run goes the --entry way */
 const LAUNCHER_SYMBOL = Symbol.for("backtest-kit-launcher");
 
+/** Run mode flag for Launcher.run: without an explicit launcherName it picks a live launcher */
+const LIVE_MODE_SYMBOL = Symbol.for("backtest-kit-mode-live");
+
 const BEFORE_EXIT_FN = singleshot(async () => {
   process.off("SIGINT", BEFORE_EXIT_FN);
 
@@ -47,6 +50,14 @@ export const main = async () => {
   if (!values.live) {
     return;
   }
+
+  // --main takes precedence over the trading modes
+  if (values.main) {
+    return;
+  }
+
+  Object.assign(globalThis, { [LIVE_MODE_SYMBOL]: 1 });
+
   if (values.entry) {
     return;
   }

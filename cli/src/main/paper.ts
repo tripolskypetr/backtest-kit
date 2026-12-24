@@ -13,6 +13,9 @@ import dotenv from "dotenv";
 /** Marker Launcher.run stamps onto globalThis: a launcher schema starts the symbols, the run goes the --entry way */
 const LAUNCHER_SYMBOL = Symbol.for("backtest-kit-launcher");
 
+/** Run mode flag for Launcher.run: without an explicit launcherName it picks a paper launcher */
+const PAPER_MODE_SYMBOL = Symbol.for("backtest-kit-mode-paper");
+
 const BEFORE_EXIT_FN = singleshot(async () => {
   process.off("SIGINT", BEFORE_EXIT_FN);
 
@@ -50,6 +53,14 @@ export const main = async () => {
   if (!values.paper) {
     return;
   }
+
+  // --main takes precedence over the trading modes
+  if (values.main) {
+    return;
+  }
+
+  Object.assign(globalThis, { [PAPER_MODE_SYMBOL]: 1 });
+
   if (values.entry) {
     return;
   }

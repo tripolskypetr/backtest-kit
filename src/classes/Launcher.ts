@@ -42,6 +42,50 @@ const LAUNCHER_SYMBOL = Symbol.for("backtest-kit-launcher");
 const TOOLING_SYMBOL = Symbol.for("backtest-kit-tooling");
 
 /**
+ * Global-registry symbols the backtest-kit CLI stamps onto globalThis from
+ * its `--backtest`, `--paper` and `--live` handlers, one flag per run mode
+ * so nobody writing one of them can clobber another.
+ *
+ * Without an explicit launcherName, run takes the FIRST registered
+ * launcher. With a mode flag set it narrows the choice to the launchers of
+ * that mode first: a project registers a backtest launcher and a live one
+ * side by side and the CLI flag picks between them. Without a flag the
+ * behaviour is unchanged — the first registered launcher wins.
+ */
+const BACKTEST_MODE_SYMBOL = Symbol.for("backtest-kit-mode-backtest");
+const PAPER_MODE_SYMBOL = Symbol.for("backtest-kit-mode-paper");
+const LIVE_MODE_SYMBOL = Symbol.for("backtest-kit-mode-live");
+
+/** Run mode the CLI flagged: the discriminator key of the launcher schema it selects */
+type LauncherMode = "backtest" | "paper" | "live";
+
+/**
+ * Reads the run mode the CLI flagged, null when none is set.
+ *
+ * @param source - Caller tag included in error messages
+ * @returns The flagged mode, or null without the CLI
+ * @throws Error when several mode flags are set at once
+ */
+const GET_MODE_FN = (source: string): LauncherMode | null => {
+  const modeList: LauncherMode[] = [];
+  if ((globalThis as any)[BACKTEST_MODE_SYMBOL]) {
+    modeList.push("backtest");
+  }
+  if ((globalThis as any)[PAPER_MODE_SYMBOL]) {
+    modeList.push("paper");
+  }
+  if ((globalThis as any)[LIVE_MODE_SYMBOL]) {
+    modeList.push("live");
+  }
+  if (modeList.length > 1) {
+    throw new Error(
+      `Launcher Error: several run modes are flagged (${modeList.join(", ")}) source=${source}`,
+    );
+  }
+  return modeList[0] ?? null;
+};
+
+/**
  * Type alias for a generic function signature.
  *
  * Represents any function that takes any number of arguments and returns any type.
@@ -68,8 +112,10 @@ const listenSubject = new Subject<void>();
  *
  * An explicit launcherName wins. Without it, the FIRST registered launcher
  * is used implicitly — registration order decides, so a setup with a single
- * launcher never needs to name it. Zero registered launchers make the
- * implicit choice impossible.
+ * launcher never needs to name it. Under the CLI the run mode it flagged
+ * ({@link GET_MODE_FN}) narrows the list to the launchers of that mode
+ * first. Zero registered launchers (or none of the mode) make the implicit
+ * choice impossible.
  *
  * Deliberately NOT memoized: launchers register over time, so the
  * resolution must see the current registry on every call.
@@ -92,7 +138,20 @@ const GET_LAUNCHER_NAME_FN = async (
       `Launcher Error: no launcherName given and no launchers are registered source=${source}`,
     );
   }
-  const [{ launcherName: resolvedName }] = launcherList;
+  const mode = GET_MODE_FN(source);
+  if (!mode) {
+    const [{ launcherName: resolvedName }] = launcherList;
+    return resolvedName;
+  }
+  const modeList = launcherList.filter(
+    (schema) => mode in schema && Boolean((schema as any)[mode]),
+  );
+  if (!modeList.length) {
+    throw new Error(
+      `Launcher Error: no launcherName given and no launcher is registered for mode=${mode} source=${source}`,
+    );
+  }
+  const [{ launcherName: resolvedName }] = modeList;
   return resolvedName;
 };
 
