@@ -1,6 +1,8 @@
 import { addExchangeSchema, addFrameSchema, roundTicks, setConfig } from "backtest-kit";
 import { singleshot } from "functools-kit";
 import ccxt from "ccxt";
+import { existsSync, readFileSync } from "fs";
+import { getFrameRange, pickDataFile } from "../utils/crowdSignal";
 
 setConfig({
   CC_MAX_STOPLOSS_DISTANCE_PERCENT: 100,
@@ -78,10 +80,30 @@ addExchangeSchema({
   },
 });
 
+/** The dates come from the data file: see getFrameRange. */
+const dataFile = pickDataFile(existsSync);
+
+const readFrameRange = () => {
+  try {
+    const file = readFileSync(dataFile, "utf-8");
+    return getFrameRange(JSON.parse(file), new Date());
+  } catch {
+    return null;
+  }
+};
+
+const frameRange = readFrameRange();
+
+if (!frameRange) {
+  console.error(
+    `AssetFeed: no usable data in ${dataFile}. Run node scripts/fetch-crowd.mjs again, or delete assets/btc-crowd.json to use the committed November data.`,
+  );
+  process.exit(1);
+}
+
 addFrameSchema({
   frameName: "nov_2026_frame",
   interval: "1m",
-  startDate: new Date("2026-11-01T00:00:00Z"),
-  endDate: new Date("2026-11-30T23:59:59Z"),
-  note: "November 2026",
+  ...frameRange,
+  note: `${frameRange.startDate.toISOString().slice(0, 10)} to ${frameRange.endDate.toISOString().slice(0, 10)}`,
 });

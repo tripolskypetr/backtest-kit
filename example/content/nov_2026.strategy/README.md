@@ -2,7 +2,7 @@
 
 # 📊 BTCUSDT November 2026 — Crowd Sentiment Backtest
 
-> The February news example with a different signal source: instead of an LLM reading headlines, the signal is the daily crowd sentiment index for BTC from the [AssetFeed API](https://assetfeed.com/market-data/api). Entries, exits and risk settings are the same as in `feb_2026.strategy`.
+> The February news example with a different signal source: instead of an LLM reading headlines, the signal is the daily crowd sentiment index for BTC from the [AssetFeed API](https://assetfeed.com/market-data/api?utm_source=github&utm_medium=pr&utm_campaign=integrations&utm_content=backtest-kit). Entries, exits and risk settings are the same as in `feb_2026.strategy`.
 
 **Strategy:** `nov_2026_strategy` | **Exchange:** `ccxt-exchange` | **Frame:** `nov_2026_frame`
 
@@ -14,12 +14,22 @@ npm start -- --backtest --symbol BTCUSDT ./content/nov_2026.strategy/nov_2026.st
 
 No API key and no LLM are needed to run the backtest: the November data is committed in `assets/btc-crowd.2026-11.json`.
 
+To run it on newer data, fetch it with your AssetFeed key. From the `example` folder:
+
+```bash
+ASSETFEED_API_KEY=your_key_here node content/nov_2026.strategy/scripts/fetch-crowd.mjs
+```
+
+The script asks for the last 7 days and saves them to `assets/btc-crowd.json`, which git ignores. The latest day can be the day before yesterday. If your key includes a longer history, set `ASSETFEED_DAYS` to 14, 30, 90, 180 or 365. When a request is refused, the script says why and leaves the saved file as it was.
+
+While `assets/btc-crowd.json` exists, the backtest reads it instead of the November file, and the dates follow it. With 7 days that is only a few days of trading, and it may open no trade at all. Delete the file to go back to November.
+
 ## 🧭 How it works
 
 1. AssetFeed publishes two daily series for BTC: how many posts mention it (`mentions`) and a sentiment index from 0 (very bearish) to 100 (very bullish).
 2. A UTC day is complete only after it ends, so on day D the strategy uses day D-1 and never today's point (`utils/crowdSignal.ts`).
 3. Index ≥ 55 is `bullish` (LONG), index ≤ 45 is `bearish` (SHORT), anything between is `neutral` (wait). The thresholds are the symmetric band around 50 and were run once, not tuned.
-4. The day counts as `reliable` only if its mentions are at or above the median of the previous 14 days, the same role as `not_reliable` in the February example. Fewer than 7 days of history is never reliable.
+4. The day counts as `reliable` only if its mentions are at or above the median of the previous 14 days, the same role as `not_reliable` in the February example. Fewer than 3 previous days is never reliable.
 5. A new signal needs 24 hours since the previous one. Positions use `Position.moonbag` with a 3% hard stop and exit on a 2.5% trailing take, as in February. A reliable forecast that differs from the open position closes it.
 
 ## 📉 Price Context (November 2026)
@@ -80,18 +90,17 @@ Each trade allocates $100, PNL is additive (no compounding), same as the Februar
 
 ## 🌍 Environment
 
-The backtest itself needs nothing. To rebuild the data file from the API (free key from [assetfeed.com/market-data/api](https://assetfeed.com/market-data/api)):
+The backtest itself needs nothing. The fetch script reads:
 
-```bash
-ASSETFEED_API_KEY=your_key_here node scripts/fetch-crowd.mjs
-```
-
-The API keeps 365 days of daily mention and sentiment history, so other months can be fetched the same way by changing the dates in the script.
+| Variable | Meaning |
+|---|---|
+| `ASSETFEED_API_KEY` | your key from [assetfeed.com/market-data/api](https://assetfeed.com/market-data/api?utm_source=github&utm_medium=pr&utm_campaign=integrations&utm_content=backtest-kit) |
+| `ASSETFEED_DAYS` | days to fetch: 7 (default), 14, 30, 90, 180 or 365, if your key includes them |
 
 ## 🧪 Tests
 
-The signal logic has its own unit tests (no network, no engine needed):
+The signal logic and the fetch script have their own unit tests (no network, no key, no engine needed):
 
 ```bash
-node --test content/nov_2026.strategy/utils/crowdSignal.test.mjs
+node --test content/nov_2026.strategy/utils/crowdSignal.test.mjs content/nov_2026.strategy/utils/fetchCrowd.test.mjs
 ```

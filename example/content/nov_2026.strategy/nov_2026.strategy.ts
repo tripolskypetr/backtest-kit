@@ -11,9 +11,11 @@ import {
   Position,
 } from "backtest-kit";
 import { errorData, getErrorMessage, randomString, singleshot, str } from "functools-kit";
+import { existsSync } from "fs";
 import { readFile } from "fs/promises";
 import {
   getCrowdForecast,
+  pickDataFile,
   type CrowdSnapshot,
 } from "./utils/crowdSignal";
 
@@ -33,11 +35,11 @@ const POSITION_LABEL_MAP = {
 } as const;
 
 /**
- * The backtest reads the committed snapshot, so it runs without an API key.
- * `scripts/fetch-crowd.mjs` rebuilds the file from the API.
+ * The backtest reads a data file, so the run itself makes no API calls and needs no key.
+ * `scripts/fetch-crowd.mjs` fetches newer data into a second file that takes precedence.
  */
 const getSnapshot = singleshot(async (): Promise<CrowdSnapshot> => {
-  const file = await readFile("./assets/btc-crowd.2026-11.json", "utf-8");
+  const file = await readFile(pickDataFile(existsSync), "utf-8");
   return JSON.parse(file) as CrowdSnapshot;
 });
 
@@ -98,7 +100,7 @@ addStrategySchema({
         `# Crowd sentiment on ${forecast.date}: ${forecast.sentiment}`,
         "",
         `Sentiment index ${forecast.index} (0 = very bearish, 100 = very bullish).`,
-        `Mentions ${forecast.mentions} against a 14-day median of ${forecast.baselineMentions}.`,
+        `Mentions ${forecast.mentions} against a median of ${forecast.baselineMentions} over the days before (up to 14).`,
       ),
     };
   },
