@@ -10,7 +10,8 @@ const METHOD_NAME_SPIN_LOCK = "LockstepUtils.spinLock";
 const LOGGER_SERVICE = new LoggerService();
 
 /**
- * Process-wide mutex that keeps parallel backtests on the same logical time.
+ * Process-wide mutex that keeps the parallel runs of one process on the same
+ * logical time.
  *
  * `BacktestLogicPrivateService.run` takes the lock for every timeframe
  * iteration (the tick and, when a signal opens, the whole candle replay of
@@ -19,18 +20,23 @@ const LOGGER_SERVICE = new LoggerService();
  * workloads the iterations interleave A(t0) B(t0) A(t1) B(t1) …: a strategy
  * that blocks inside `getSignal` (an LLM call, a `sleep`) parks every peer at
  * the same `when` instead of letting them run ahead by hours of logical time.
+ * `LiveLogicPrivateService.run` takes the same lock for every tick and
+ * releases it before the wait for the next candle, so the live runs of the
+ * process tick one minute at a time in the same FIFO order.
  *
  * Inside a candle replay the iteration keeps the lock for many timeframes, so
  * `BacktestLogicPrivateService.handoff` calls {@link spinLock} on the last
  * candle before every timeframe boundary: the lock is released and taken
  * again, and the FIFO queue runs every waiting peer up to that boundary first.
+ * The time barriers of both orchestrators spin it the same way while they
+ * wait for a lagging peer.
  *
  * The lock is held while the generator yields and while the progress / tick
  * listeners run, so the group moves at the pace of its slowest consumer or
  * listener (a slowdown, not a hang): keep them cheap.
  *
- * All three operations are no-ops when `CC_BACKTEST_LOCKSTEP` is `false`. The
- * flag is read at every call, so it must not change while backtests run: an
+ * All three operations are no-ops when `CC_ENABLE_LOCKSTEP` is `false`. The
+ * flag is read at every call, so it must not change while runs are up: an
  * acquire under `true` released under `false` would leave the mutex held.
  *
  * @example
@@ -45,12 +51,12 @@ const LOGGER_SERVICE = new LoggerService();
  * ```
  */
 export class LockstepUtils {
-  /** Underlying mutex serializing timeframe iterations across concurrent backtests. */
+  /** Underlying mutex serializing iterations across concurrent runs. */
   private _lock = new Lock();
 
   /**
-   * Acquires the lockstep mutex if `CC_BACKTEST_LOCKSTEP` is enabled.
-   * Parks the caller until the peer holding the current timeframe releases it.
+   * Acquires the lockstep mutex if `CC_ENABLE_LOCKSTEP` is enabled.
+   * Parks the caller until the peer holding the current iteration releases it.
    *
    * @param source - Caller identifier for logging.
    */
@@ -58,14 +64,14 @@ export class LockstepUtils {
     LOGGER_SERVICE.info(METHOD_NAME_ACQUIRE_LOCK, {
       source,
     });
-    if (!GLOBAL_CONFIG.CC_BACKTEST_LOCKSTEP) {
+    if (!GLOBAL_CONFIG.CC_ENABLE_LOCKSTEP) {
       return;
     }
     await this._lock.acquireLock();
   };
 
   /**
-   * Releases the lockstep mutex if `CC_BACKTEST_LOCKSTEP` is enabled.
+   * Releases the lockstep mutex if `CC_ENABLE_LOCKSTEP` is enabled.
    * Must be called after {@link acquireLock}, typically in a `finally` block.
    *
    * @param source - Caller identifier for logging.
@@ -74,7 +80,7 @@ export class LockstepUtils {
     LOGGER_SERVICE.info(METHOD_NAME_RELEASE_LOCK, {
       source,
     });
-    if (!GLOBAL_CONFIG.CC_BACKTEST_LOCKSTEP) {
+    if (!GLOBAL_CONFIG.CC_ENABLE_LOCKSTEP) {
       return;
     }
     return await this._lock.releaseLock();
@@ -82,10 +88,11 @@ export class LockstepUtils {
 
   /**
    * Hands the lockstep mutex off to the waiting peers and takes it back:
-   * release, then a fresh FIFO acquire, so every backtest parked on the lock
+   * release, then a fresh FIFO acquire, so every run parked on the lock
    * runs its iteration before the caller continues. Must be called while the
    * caller holds the lock (inside a candle replay, see
-   * `BacktestLogicPrivateService.handoff`).
+   * `BacktestLogicPrivateService.handoff`; inside the time barriers of both
+   * orchestrators).
    *
    * @param source - Caller identifier for logging.
    */
@@ -93,7 +100,7 @@ export class LockstepUtils {
     LOGGER_SERVICE.info(METHOD_NAME_SPIN_LOCK, {
       source,
     });
-    if (!GLOBAL_CONFIG.CC_BACKTEST_LOCKSTEP) {
+    if (!GLOBAL_CONFIG.CC_ENABLE_LOCKSTEP) {
       return;
     }
     await this._lock.releaseLock();
@@ -103,6 +110,7 @@ export class LockstepUtils {
 
 /**
  * Process-wide singleton instance of {@link LockstepUtils}.
- * Imported by `BacktestLogicPrivateService` (one timeframe at a time across parallel backtests).
+ * Imported by `BacktestLogicPrivateService` (one timeframe at a time across parallel backtests)
+ * and `LiveLogicPrivateService` (one minute at a time across the live runs of the process).
  */
 export const Lockstep = new LockstepUtils();

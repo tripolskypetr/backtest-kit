@@ -533,7 +533,7 @@ const CREATE_COMMIT_SCHEDULE_PING_FN = (self: StrategyConnectionService) => tryc
       await self.priceMetaService.next(symbol, currentPrice, { strategyName, exchangeName, frameName: data.frameName }, backtest);
       await self.timeMetaService.next(symbol, timestamp, { strategyName, exchangeName, frameName: data.frameName }, backtest);
     }
-    // CC_BACKTEST_LOCKSTEP: a replayed candle on or past a timeframe boundary is where a parallel
+    // CC_ENABLE_LOCKSTEP: a replayed candle on or past a timeframe boundary is where a parallel
     // backtest hands the lock off, BEFORE this candle's listeners run (see BacktestLogicPrivateService.handoff)
     if (backtest) {
       await self.backtestLogicPrivateService.handoff(symbol, timestamp, { strategyName, exchangeName, frameName: data.frameName });
@@ -727,7 +727,9 @@ const CREATE_COMMIT_IDLE_PING_FN = (self: StrategyConnectionService) => trycatch
  * reject / wait timeout) on a candle inside a watch span. The pings hand the
  * lock off at the span end; a forced event inside the span must not write
  * before the parallel backtests have reached the last boundary that candle
- * crossed, so it hands off itself. Live has no lockstep: no-op.
+ * crossed, so it hands off itself. A live tick evaluates one candle and the
+ * live lockstep takes its lock per tick in LiveLogicPrivateService, so there
+ * is nothing to hand off inside it: no-op.
  *
  * @param self - Reference to StrategyConnectionService instance
  * @returns Callback function for the hand-off
@@ -833,7 +835,7 @@ const CREATE_COMMIT_ACTIVE_PING_FN = (self: StrategyConnectionService) => trycat
       await self.priceMetaService.next(symbol, currentPrice, { strategyName, exchangeName, frameName: data.frameName }, backtest);
       await self.timeMetaService.next(symbol, timestamp, { strategyName, exchangeName, frameName: data.frameName }, backtest);
     }
-    // CC_BACKTEST_LOCKSTEP: a replayed candle on or past a timeframe boundary is where a parallel
+    // CC_ENABLE_LOCKSTEP: a replayed candle on or past a timeframe boundary is where a parallel
     // backtest hands the lock off, BEFORE this candle's listeners run (see BacktestLogicPrivateService.handoff)
     if (backtest) {
       await self.backtestLogicPrivateService.handoff(symbol, timestamp, { strategyName, exchangeName, frameName: data.frameName });

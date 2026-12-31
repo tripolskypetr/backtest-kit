@@ -355,7 +355,7 @@ const firstDifference = (a, b) => {
 };
 
 test(`PORTFOLIO QUARTER: ${DAYS} days, six symbols, one budget under lockstep — the 1m watch and two 1d watches produce the same journal, closes, activations, partials, breakevens and extremes`, async ({ pass, fail }) => {
-  setConfig({ CC_BACKTEST_LOCKSTEP: true }, true);
+  setConfig({ CC_ENABLE_LOCKSTEP: true }, true);
   Budget.enable();
   const symbols = Object.keys(SYMBOLS);
   const runs = [

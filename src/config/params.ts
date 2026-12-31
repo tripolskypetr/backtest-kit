@@ -461,52 +461,65 @@ export const GLOBAL_CONFIG = {
   CC_ENABLE_BACKTEST_PARALLEL_SPIN: true,
 
   /**
-   * Keeps parallel backtests on the same logical time.
+   * Keeps the parallel runs of one process on the same logical time: its backtests one
+   * timeframe at a time, its live runs one minute at a time.
    *
-   * Mechanism (implemented in `Lockstep` and used by `BacktestLogicPrivateService.run`):
-   * - Every timeframe iteration (the tick and, when a signal opens, the candle replay of that
-   *   signal) runs under a process-wide FIFO mutex and releases it before the next timeframe,
-   *   so concurrent `Backtest.run` / `Backtest.background` workloads interleave
+   * Mechanism (implemented in `Lockstep`, used by `BacktestLogicPrivateService.run` and
+   * `LiveLogicPrivateService.run`):
+   * - Backtest: every timeframe iteration (the tick and, when a signal opens, the candle replay
+   *   of that signal) runs under a process-wide FIFO mutex and releases it before the next
+   *   timeframe, so concurrent `Backtest.run` / `Backtest.background` workloads interleave
    *   A(t0) B(t0) A(t1) B(t1) … and never drift apart by more than one timeframe.
    * - Every iteration starts behind a time barrier: it waits until every running peer has
    *   reached its timeframe (executed up to it, or parked on it with nothing left before it).
-   *   Ticks of the SAME timeframe are a tie and run in launch order (the FIFO of the mutex):
-   *   with a shared `Budget` that order is the priority at the money — the `Launcher`
-   *   symbol list decides who reserves first when several symbols signal in the same hour.
+   *   Ticks of the SAME timeframe are a tie broken by the lockstep key (the symbol first):
+   *   with a shared `Budget` that order is the priority at the money — it decides who reserves
+   *   first when several symbols signal in the same hour, whatever order they were launched in.
    * - A replay spans many timeframes in one iteration, so inside it `StrategyConnectionService`
    *   calls the orchestrator from its schedule / active ping callbacks (one per replayed candle)
    *   and on the last candle before every boundary the replay hands the lock off and waits until
    *   every peer has executed up to that boundary. The boundaries follow the finest timeframe
    *   step among the running backtests, so a 1h replay yields to a 15m peer every 15 minutes.
+   * - Live: every tick of every live run takes the same mutex and releases it before the wait
+   *   for the next candle, so the ticks of one minute run one after the other in FIFO order
+   *   (A(m0) B(m0) A(m1) B(m1) …) and every tick starts behind the same time barrier. The
+   *   minute of a tick is the minute the run woke up for, not the wall clock at which it got
+   *   the lock: a run held behind a slow peer evaluates the candle it woke up for, the clocks
+   *   of the group stay within one candle and the minutes passed meanwhile are skipped by the
+   *   whole group (every run wakes on the next candle). A live tick evaluates one candle, so
+   *   there is no hand-off inside it. The price: a tick that takes three minutes holds the
+   *   TP / SL monitoring of every other symbol for those three minutes.
    * - A strategy that blocks inside `getSignal` or a ping handler (an LLM call, a `sleep`)
    *   therefore parks its peers at the same `when`; shared state such as `Budget` sees the
    *   symbols in time order, a write from the middle of a replay included.
    * - While the lock is held the generator still yields to its consumer, and the progress /
    *   tick listeners run under it too. The whole group therefore moves at the pace of its
    *   SLOWEST consumer or listener: a `for await` body or a `listenBacktestProgress` handler
-   *   that writes to a database or a network per result slows every parallel backtest, not
+   *   that writes to a database or a network per result slows every parallel run, not
    *   only its own. This is a slowdown, never a hang, and the no-progress warning of the
    *   peer wait does not fire for it (the slow party holds the lock, it is not outside it) —
    *   keep consumers and listeners cheap, or batch their work. A consumer that waits for
-   *   ANOTHER backtest's progress inside the `for await` body would deadlock.
+   *   ANOTHER run's progress inside the `for await` body would deadlock.
    * - Makes `CC_ENABLE_BACKTEST_PARALLEL_SPIN` redundant: `Candle.spinLock` is skipped while
    *   lockstep is on, the peers are parked on this mutex anyway.
    *
    * Contract:
-   * - The flag is read when a backtest starts and must not change while backtests run: the lock
+   * - The flag is read when a run starts and must not change while runs are up: the lock
    *   taken under one value is released under the same one.
-   * - Peers launched together through `Backtest.background` (the `Launcher` loop) are waited for
-   *   before the first iteration (`Lookup` lists them synchronously); `Backtest.run` is NOT part
-   *   of that wait and joins the lockstep only once its own run has started, so a `Backtest.run`
-   *   started next to backgrounds may see them ahead of it, which the budget journal shows as
-   *   overdraft on their earlier rows, never as a hang.
+   * - Peers launched together through `Backtest.background` / `Live.background` (the `Launcher`
+   *   loop) are waited for before the first iteration (`Lookup` lists them synchronously);
+   *   `Backtest.run` / `Live.run` are NOT part of that wait and join the lockstep only once
+   *   their own run has started, so a run started next to backgrounds may see them ahead of it,
+   *   which the budget journal shows as overdraft on their earlier rows, never as a hang.
    * - A backtest stopped mid-replay (the dispose function of `Backtest.background`,
    *   `Backtest.stop`) finishes the open position, leaves the lock on its way out and is no
-   *   longer waited for; a backtest that throws or whose consumer breaks leaves the lock the same way.
+   *   longer waited for; a live run stopped (`Live.stop`, the dispose function of
+   *   `Live.background`) leaves the lock at the end of its tick the same way; a run that throws
+   *   or whose consumer breaks leaves the lock the same way.
    *
-   * Default: true (parallel backtests advance one timeframe at a time)
+   * Default: true (parallel runs advance one timeframe / one minute at a time)
    */
-  CC_BACKTEST_LOCKSTEP: true,
+  CC_ENABLE_LOCKSTEP: true,
 
   /**
    * How `Budget.reserve` / `Budget.withdraw` (and the context-free `Budget._reserve` /

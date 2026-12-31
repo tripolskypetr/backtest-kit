@@ -47,7 +47,7 @@ import {
 import { Subject, sleep } from "functools-kit";
 
 /**
- * CC_BACKTEST_LOCKSTEP: several backtests run in parallel through Backtest.background,
+ * CC_ENABLE_LOCKSTEP: several backtests run in parallel through Backtest.background,
  * some strategies block inside getSignal on every tick (sleep), the others return at
  * once. Each timeframe iteration emits a backtest progress event with its `when`;
  * the spread between the latest `when` of the symbols is the clock divergence.
@@ -147,7 +147,7 @@ import { Subject, sleep } from "functools-kit";
  *              break anything, and from the moment it is in the clocks stay within a timeframe
  *   stop     - contract: a backtest stopped mid-replay (dispose of Backtest.background, Backtest.stop)
  *              finishes its position, reports done and leaves the lock; its peers and a probe finish.
- *              CC_BACKTEST_LOCKSTEP itself is read at launch and never changes while backtests run
+ *              CC_ENABLE_LOCKSTEP itself is read at launch and never changes while backtests run
  *   turns    - contract: a peer that takes a lock turn has made progress even when the turn leaves its
  *              clock and its parking as they were: the first iteration (run at the clock the cursor was
  *              created with), the re-tick of a stop_loss / time_expired close dated on an entry step.
@@ -274,8 +274,8 @@ const failedTickCount = (ticks, fail) => {
   return false;
 };
 
-test("LOCKSTEP: with CC_BACKTEST_LOCKSTEP the fast backtest never runs more than one timeframe ahead of the one blocked in getSignal", async ({ pass, fail }) => {
-  setConfig({ CC_BACKTEST_LOCKSTEP: true }, true);
+test("LOCKSTEP: with CC_ENABLE_LOCKSTEP the fast backtest never runs more than one timeframe ahead of the one blocked in getSignal", async ({ pass, fail }) => {
+  setConfig({ CC_ENABLE_LOCKSTEP: true }, true);
   const symbols = [SLOW_SYMBOL, FAST_SYMBOL];
   const schema = buildCase("on", { [SLOW_SYMBOL]: SLOW_TICK_MS });
   const { events, maxSpread, ticks } = await runCase(schema, symbols);
@@ -286,8 +286,8 @@ test("LOCKSTEP: with CC_BACKTEST_LOCKSTEP the fast backtest never runs more than
   pass(`lockstep on: max spread ${maxSpread / HOUR_MS} timeframe(s) over ${events.length} ticks`);
 });
 
-test("LOCKSTEP: without CC_BACKTEST_LOCKSTEP the fast backtest runs ahead of the blocked one (the harness detects divergence)", async ({ pass, fail }) => {
-  setConfig({ CC_BACKTEST_LOCKSTEP: false }, true);
+test("LOCKSTEP: without CC_ENABLE_LOCKSTEP the fast backtest runs ahead of the blocked one (the harness detects divergence)", async ({ pass, fail }) => {
+  setConfig({ CC_ENABLE_LOCKSTEP: false }, true);
   const symbols = [SLOW_SYMBOL, FAST_SYMBOL];
   const schema = buildCase("off", { [SLOW_SYMBOL]: SLOW_TICK_MS });
   const { events, maxSpread } = await runCase(schema, symbols);
@@ -298,7 +298,7 @@ test("LOCKSTEP: without CC_BACKTEST_LOCKSTEP the fast backtest runs ahead of the
 });
 
 test("LOCKSTEP: ten background backtests with different tick delays stay within one timeframe of each other", async ({ pass, fail }) => {
-  setConfig({ CC_BACKTEST_LOCKSTEP: true }, true);
+  setConfig({ CC_ENABLE_LOCKSTEP: true }, true);
   const schema = buildCase("many", MANY_TICK_MS);
   const { events, maxSpread, ticks } = await runCase(schema, MANY_SYMBOLS);
   if (failedTickCount(ticks, fail)) return;
@@ -309,7 +309,7 @@ test("LOCKSTEP: ten background backtests with different tick delays stay within 
 });
 
 test("LOCKSTEP: a strategy without getSignal that opens from listenIdlePing + commitCreateSignal stays in lockstep", async ({ pass, fail }) => {
-  setConfig({ CC_BACKTEST_LOCKSTEP: true }, true);
+  setConfig({ CC_ENABLE_LOCKSTEP: true }, true);
   const symbols = [SLOW_SYMBOL, FAST_SYMBOL];
   const tickDelayMs = { [SLOW_SYMBOL]: SLOW_TICK_MS };
   const schema = buildCase("ping", tickDelayMs, { withGetSignal: false });
@@ -471,7 +471,7 @@ const runBudgetCase = async (schema, symbols) => {
 const describeRows = (rows) => rows.map((r) => `${r.type}:${r.symbol}@${new Date(r.timestamp).toISOString().slice(11, 16)}${r.overdraft !== undefined ? `(overdraft ${r.overdraft})` : ""}`).join(", ");
 
 test("LOCKSTEP + BUDGET: with lockstep the budget driven from schedule/active pings refuses the colliding reserve instead of overdrafting", async ({ pass, fail }) => {
-  setConfig({ CC_BACKTEST_LOCKSTEP: true }, true);
+  setConfig({ CC_ENABLE_LOCKSTEP: true }, true);
   const symbols = [SLOW_SYMBOL, FAST_SYMBOL];
   const schema = buildBudgetCase("on");
   const { maxSpread, scheduleReads, rejects, history } = await runBudgetCase(schema, symbols);
@@ -500,7 +500,7 @@ test("LOCKSTEP + BUDGET: with lockstep the budget driven from schedule/active pi
 });
 
 test("LOCKSTEP + BUDGET: without lockstep the slow symbol's reserve lands before the fast symbol's and leaves an overdraft row", async ({ pass, fail }) => {
-  setConfig({ CC_BACKTEST_LOCKSTEP: false }, true);
+  setConfig({ CC_ENABLE_LOCKSTEP: false }, true);
   const symbols = [SLOW_SYMBOL, FAST_SYMBOL];
   const schema = buildBudgetCase("off");
   const { maxSpread, history } = await runBudgetCase(schema, symbols);
@@ -549,7 +549,7 @@ const journalShape = (rows) => rows.map((r) => [
 ].join("|"));
 
 test("LOCKSTEP + BUDGET: the journal is the same whatever order the symbols were launched in", async ({ pass, fail }) => {
-  setConfig({ CC_BACKTEST_LOCKSTEP: true }, true);
+  setConfig({ CC_ENABLE_LOCKSTEP: true }, true);
   const first = await runBudgetCase(buildBudgetCase("order-a"), [SLOW_SYMBOL, FAST_SYMBOL]);
   const second = await runBudgetCase(buildBudgetCase("order-b"), [FAST_SYMBOL, SLOW_SYMBOL]);
   const a = journalShape(first.history);
@@ -565,7 +565,7 @@ test("LOCKSTEP + BUDGET: the journal is the same whatever order the symbols were
 });
 
 test("LOCKSTEP: a consumer breaking out of Backtest.run releases the lock, the peer backtest still finishes", async ({ pass, fail }) => {
-  setConfig({ CC_BACKTEST_LOCKSTEP: true }, true);
+  setConfig({ CC_ENABLE_LOCKSTEP: true }, true);
   const schema = buildBudgetCase("break");
   const peerDone = waitForDone(schema, PEER_SYMBOL, PEER_TIMEOUT_MS);
 
@@ -588,7 +588,7 @@ test("LOCKSTEP: a consumer breaking out of Backtest.run releases the lock, the p
 });
 
 test("LOCKSTEP: a backtest dying on a fatal tick error releases the lock, the peer backtest still finishes", async ({ pass, fail }) => {
-  setConfig({ CC_BACKTEST_LOCKSTEP: true }, true);
+  setConfig({ CC_ENABLE_LOCKSTEP: true }, true);
   const DEAD_SYMBOL = "DEADUSDT";
   const exchangeName = "lockstep-fatal-exchange";
   const strategyName = "lockstep-fatal-strategy";
@@ -752,7 +752,7 @@ const failedPingKinds = (kinds, fail) => {
 };
 
 test("LOCKSTEP: a ping handler parked on a long sleep never lets another symbol's pings in except at a lock boundary (iteration start or timeframe hand-off)", async ({ pass, fail }) => {
-  setConfig({ CC_BACKTEST_LOCKSTEP: true }, true);
+  setConfig({ CC_ENABLE_LOCKSTEP: true }, true);
   const { order, illegalSwitches, kinds } = await runPingOrderCase(buildPingOrderCase("on"));
   if (failedPingKinds(kinds, fail)) return;
   if (illegalSwitches.length) {
@@ -762,7 +762,7 @@ test("LOCKSTEP: a ping handler parked on a long sleep never lets another symbol'
 });
 
 test("LOCKSTEP: without lockstep the pings of the two symbols interleave inside an iteration (the harness detects it)", async ({ pass, fail }) => {
-  setConfig({ CC_BACKTEST_LOCKSTEP: false }, true);
+  setConfig({ CC_ENABLE_LOCKSTEP: false }, true);
   const { order, illegalSwitches, kinds } = await runPingOrderCase(buildPingOrderCase("off"));
   if (failedPingKinds(kinds, fail)) return;
   if (!illegalSwitches.length) {
@@ -869,7 +869,7 @@ const runJumpCase = async (schema) => {
 };
 
 test("LOCKSTEP + BUDGET: a mid-replay budget write sees what the lagging peer wrote before it (the top-up is refused, no overdraft)", async ({ pass, fail }) => {
-  setConfig({ CC_BACKTEST_LOCKSTEP: true }, true);
+  setConfig({ CC_ENABLE_LOCKSTEP: true }, true);
   const { history, rejects } = await runJumpCase(buildJumpCase("on"));
 
   const lag = history.find((r) => r.type === "reserve" && r.symbol === LAG_SYMBOL);
@@ -996,7 +996,7 @@ const failedSurvivorsOrLock = async (schema, done, survivors, fail) => {
 };
 
 test("LOCKSTEP ERRORS: active ping listeners that throw on the hand-off candle do not hang the replay or its peer", async ({ pass, fail }) => {
-  setConfig({ CC_BACKTEST_LOCKSTEP: true }, true);
+  setConfig({ CC_ENABLE_LOCKSTEP: true }, true);
   const schema = buildErrorCase("active-throw", { positions: { [JUMP_SYMBOL]: { at: FRAME_START, minutes: 300 } } });
   let thrown = 0;
   const unActive = listenActivePing((event) => {
@@ -1019,7 +1019,7 @@ test("LOCKSTEP ERRORS: active ping listeners that throw on the hand-off candle d
 });
 
 test("LOCKSTEP ERRORS: schedule ping listeners that throw do not hang the scheduled replay or its peer", async ({ pass, fail }) => {
-  setConfig({ CC_BACKTEST_LOCKSTEP: true }, true);
+  setConfig({ CC_ENABLE_LOCKSTEP: true }, true);
   const schema = buildPingOrderCase("schedule-throw");
   let thrown = 0;
   const unSchedule = listenSchedulePing((event) => {
@@ -1041,7 +1041,7 @@ test("LOCKSTEP ERRORS: schedule ping listeners that throw do not hang the schedu
 });
 
 test("LOCKSTEP ERRORS: a peer dying in getSignal while the replaying symbol is parked in spinLock does not hang it", async ({ pass, fail }) => {
-  setConfig({ CC_BACKTEST_LOCKSTEP: true }, true);
+  setConfig({ CC_ENABLE_LOCKSTEP: true }, true);
   const schema = buildErrorCase("peer-fatal", {
     positions: { [JUMP_SYMBOL]: { at: FRAME_START, minutes: 300 } },
     fatalTick: { [LAG_SYMBOL]: 2 },
@@ -1053,7 +1053,7 @@ test("LOCKSTEP ERRORS: a peer dying in getSignal while the replaying symbol is p
 });
 
 test("LOCKSTEP ERRORS: a candle fetch failing in the middle of a chunked replay releases the lock for the peer", async ({ pass, fail }) => {
-  setConfig({ CC_BACKTEST_LOCKSTEP: true, CC_MAX_CANDLES_PER_REQUEST: 60 }, true);
+  setConfig({ CC_ENABLE_LOCKSTEP: true, CC_MAX_CANDLES_PER_REQUEST: 60 }, true);
   try {
     let failedFetches = 0;
     const schema = buildErrorCase("fetch-fatal", {
@@ -1075,7 +1075,7 @@ test("LOCKSTEP ERRORS: a candle fetch failing in the middle of a chunked replay 
 });
 
 test("LOCKSTEP ERRORS: eight backtests with throwing listeners and a dying peer all finish and leave the lock free", async ({ pass, fail }) => {
-  setConfig({ CC_BACKTEST_LOCKSTEP: true }, true);
+  setConfig({ CC_ENABLE_LOCKSTEP: true }, true);
   const symbols = Array.from({ length: 8 }, (_, i) => `ERR${i}USDT`);
   const positions = Object.fromEntries(symbols.filter((_, i) => i % 2 === 0).map((symbol, i) => [symbol, { at: FRAME_START + (i % 2) * HOUR_MS, minutes: 180 }]));
   const dead = symbols[3];
@@ -1183,7 +1183,7 @@ const buildListenerCase = (name, { riskName } = {}) => {
 };
 
 test("LOCKSTEP ERRORS: every listener fed by StrategyConnectionService throws on every other event and nothing hangs", async ({ pass, fail }) => {
-  setConfig({ CC_BACKTEST_LOCKSTEP: true }, true);
+  setConfig({ CC_ENABLE_LOCKSTEP: true }, true);
   const schema = buildListenerCase("all");
   const symbols = [SLOW_SYMBOL, FAST_SYMBOL];
 
@@ -1262,7 +1262,7 @@ const buildPingThrower = (mode, kind, hits, failures) => {
 };
 
 test("LOCKSTEP ERRORS: idle, schedule and active ping listeners that throw on every event (sync, rejection, after a sleep) do not hang six parallel backtests", async ({ pass, fail }) => {
-  setConfig({ CC_BACKTEST_LOCKSTEP: true }, true);
+  setConfig({ CC_ENABLE_LOCKSTEP: true }, true);
   // idle pings until hour 1, schedule pings until the dip, active pings for an hour, idle pings to the end — on every symbol
   const schema = buildPingOrderCase("ping-throw");
   const symbols = Array.from({ length: 6 }, (_, i) => `PINGERR${i}USDT`);
@@ -1338,7 +1338,7 @@ test("LOCKSTEP ERRORS: idle, schedule and active ping listeners that throw on ev
 // ── The interval ping listeners throw on every delivery ─────────────────────
 
 test("LOCKSTEP ERRORS: interval ping listeners that throw on every delivery keep their grid going and do not hang six parallel backtests", async ({ pass, fail }) => {
-  setConfig({ CC_BACKTEST_LOCKSTEP: true }, true);
+  setConfig({ CC_ENABLE_LOCKSTEP: true }, true);
   // idle ticks, a scheduled long on hour 1 that activates on the dip at minute 105 and lives an hour
   const schema = buildPingOrderCase("ping-interval-throw");
   const symbols = Array.from({ length: 6 }, (_, i) => `PINGINT${i}USDT`);
@@ -1405,7 +1405,7 @@ test("LOCKSTEP: a 2h watchInterval on a 1h entry interval hands off at the first
   // the 12h frame fits five spans of a 700-minute position
   const STEP = 120;
   const HOLD = 700;
-  setConfig({ CC_BACKTEST_LOCKSTEP: true }, true);
+  setConfig({ CC_ENABLE_LOCKSTEP: true }, true);
   try {
     // JUMP opens on hour 0 and replays HOLD minutes in 2h spans, LAG only ticks
     const schema = buildErrorCase("odd-stride", { positions: { [JUMP_SYMBOL]: { at: FRAME_START, minutes: HOLD } }, watchInterval: "2h" });
@@ -1453,7 +1453,7 @@ const CALLBACK_BUDGET_CAPITAL = 2_500;
 const CALLBACK_BUDGET_COST = 1_000;
 
 test("LOCKSTEP ERRORS: budget writes and their errors thrown out of every backtest callback neither hang nor corrupt the journal", async ({ pass, fail }) => {
-  setConfig({ CC_BACKTEST_LOCKSTEP: true, CC_BUDGET_THROW_ON_REJECT: true }, true);
+  setConfig({ CC_ENABLE_LOCKSTEP: true, CC_BUDGET_THROW_ON_REJECT: true }, true);
   Budget.enable();
   const schema = buildListenerCase("budget");
   const symbols = [SLOW_SYMBOL, FAST_SYMBOL];
@@ -1596,7 +1596,7 @@ const PARTIAL_BUDGET_CAPITAL = 2_500;
 const PARTIAL_BUDGET_COST = 1_000;
 
 test("LOCKSTEP ERRORS: a reserve from the partial-profit callback competes with the peer under the hand-off and never overdrafts", async ({ pass, fail }) => {
-  setConfig({ CC_BACKTEST_LOCKSTEP: true, CC_BUDGET_THROW_ON_REJECT: true }, true);
+  setConfig({ CC_ENABLE_LOCKSTEP: true, CC_BUDGET_THROW_ON_REJECT: true }, true);
   Budget.enable();
   // a risk that refuses every fourth check: the risk channel fires and FAST skips some opens
   let riskChecks = 0;
@@ -1756,7 +1756,7 @@ const buildStepCase = (name) => {
 };
 
 test("LOCKSTEP: a 1h replay hands off on the 15m peer's grid, its 01:46 reserve sees the peer's 01:15 reserve, clocks stay within the coarser step", async ({ pass, fail }) => {
-  setConfig({ CC_BACKTEST_LOCKSTEP: true }, true);
+  setConfig({ CC_ENABLE_LOCKSTEP: true }, true);
   Budget.enable();
   const { exchangeName, strategyName, slowFrame, fastFrame } = buildStepCase("on");
   const slowSchema = { exchangeName, strategyName, frameName: slowFrame };
@@ -1839,7 +1839,7 @@ const ACTION_CAPITAL = 2_500;
 const ACTION_COST = 1_000;
 
 test("LOCKSTEP ERRORS: addActionSchema hooks that write to the budget and throw neither hang nor corrupt the journal", async ({ pass, fail }) => {
-  setConfig({ CC_BACKTEST_LOCKSTEP: true, CC_BUDGET_THROW_ON_REJECT: true }, true);
+  setConfig({ CC_ENABLE_LOCKSTEP: true, CC_BUDGET_THROW_ON_REJECT: true }, true);
   Budget.enable();
   let riskChecks = 0;
   addRiskSchema({
@@ -1985,7 +1985,7 @@ test("LOCKSTEP ERRORS: addActionSchema hooks that write to the budget and throw 
 // ── The emitters outside the connection layer ────────────────────────────────
 
 test("LOCKSTEP ERRORS: throwing listeners on beforeStart / afterEnd / progress / performance / validation / done / error / exit neither hang nor kill the run", async ({ pass, fail }) => {
-  setConfig({ CC_BACKTEST_LOCKSTEP: true }, true);
+  setConfig({ CC_ENABLE_LOCKSTEP: true }, true);
   Budget.enable();
   let riskChecks = 0;
   addRiskSchema({
@@ -2124,7 +2124,7 @@ const buildLateCase = (name) => {
 };
 
 test("LOCKSTEP: a Backtest.background joining when its peer is on hour 6 catches up, then both stay in step; its rows overdraft only what the peer wrote before the join", async ({ pass, fail }) => {
-  setConfig({ CC_BACKTEST_LOCKSTEP: true }, true);
+  setConfig({ CC_ENABLE_LOCKSTEP: true }, true);
   Budget.enable();
   const schema = buildLateCase("join");
   const key = { ...schema, backtest: true, name: BUDGET_NAME, initialCapital: LATE_CAPITAL };
@@ -2279,7 +2279,7 @@ const buildStrideCase = (name) => {
 };
 
 test("LOCKSTEP: with a daily watchInterval on an hourly entry interval the day-3 ping's reserve sees the peer's reserve of an hour earlier", async ({ pass, fail }) => {
-  setConfig({ CC_BACKTEST_LOCKSTEP: true }, true);
+  setConfig({ CC_ENABLE_LOCKSTEP: true }, true);
   try {
     Budget.enable();
     const schema = buildStrideCase("daily");
@@ -2425,7 +2425,7 @@ const recordWaitOrder = async (runs) => {
 const describeOrder = (order) => order.map((e) => `${e.symbol.replace("USDT", "")}:${e.kind === "tick" ? "T" : "C"}${e.at}`).join(" ");
 
 test("LOCKSTEP WAIT_FOR_PEERS: the start barrier makes a 1h tick wait for the 15m peer's 00:15 / 00:30 / 00:45 ticks (FIFO alone would run it right after 00:00)", async ({ pass, fail }) => {
-  setConfig({ CC_BACKTEST_LOCKSTEP: true }, true);
+  setConfig({ CC_ENABLE_LOCKSTEP: true }, true);
   const hourly = buildWaitCase("start-1h", { interval: "1h" });
   const quarter = buildWaitCase("start-15m", { interval: "15m" });
   const order = await recordWaitOrder([{ symbol: "HOURUSDT", schema: hourly }, { symbol: "QUARTUSDT", schema: quarter }]);
@@ -2447,7 +2447,7 @@ test("LOCKSTEP WAIT_FOR_PEERS: the start barrier makes a 1h tick wait for the 15
 });
 
 test("LOCKSTEP WAIT_FOR_PEERS: the hand-off wait makes a replay stop at every hour boundary until the idle peer has ticked it (one spin alone lets only one tick in)", async ({ pass, fail }) => {
-  setConfig({ CC_BACKTEST_LOCKSTEP: true }, true);
+  setConfig({ CC_ENABLE_LOCKSTEP: true }, true);
   const HOLD = 4 * 60;
   const schema = buildWaitCase("handoff", { interval: "1h", positions: { REPLAYUSDT: HOLD } });
   const order = await recordWaitOrder([{ symbol: "REPLAYUSDT", schema }, { symbol: "IDLEUSDT", schema }]);
@@ -2577,7 +2577,7 @@ const failedGridOrder = (order, closes, fail) => {
 };
 
 test("LOCKSTEP WAIT_FOR_PEERS: a stop_loss dated exactly on an entry step re-ticks that step without moving the cursor; the peer waiting on the next step must not give up on it", async ({ pass, fail }) => {
-  setConfig({ CC_BACKTEST_LOCKSTEP: true }, true);
+  setConfig({ CC_ENABLE_LOCKSTEP: true }, true);
   // Phase 1: the dip on minute 119 closes the position at minute 120, the 02:00 entry step
   const schema = buildGridCloseCase("stop-on-step", { dipMinute: 119 });
   const { order, closes, warnings } = await runGridCloseCase(schema, [GRID_STOP_SYMBOL, GRID_PEER_SYMBOL]);
@@ -2596,7 +2596,7 @@ test("LOCKSTEP WAIT_FOR_PEERS: a stop_loss dated exactly on an entry step re-tic
 });
 
 test("LOCKSTEP WAIT_FOR_PEERS: the same stop one minute past the entry step re-ticks the close minute with a new clock: no give-up, same order (control)", async ({ pass, fail }) => {
-  setConfig({ CC_BACKTEST_LOCKSTEP: true }, true);
+  setConfig({ CC_ENABLE_LOCKSTEP: true }, true);
   // Phase 1: the dip on minute 120 closes the position at minute 121, off the entry grid
   const schema = buildGridCloseCase("stop-off-step", { dipMinute: 120 });
   const { order, closes, warnings } = await runGridCloseCase(schema, [GRID_STOP_SYMBOL, GRID_PEER_SYMBOL]);
@@ -2613,7 +2613,7 @@ test("LOCKSTEP WAIT_FOR_PEERS: the same stop one minute past the entry step re-t
 });
 
 test("LOCKSTEP WAIT_FOR_PEERS: the first iteration, an on-step stop_loss and an on-step time_expired are lock turns that leave the cursor as it was; three symbols never give up on each other and every boundary keeps its order", async ({ pass, fail }) => {
-  setConfig({ CC_BACKTEST_LOCKSTEP: true }, true);
+  setConfig({ CC_ENABLE_LOCKSTEP: true }, true);
   // Phase 1: AREPLAY holds 10 hours (expires on the 10:00 step), STOP is stopped out on the 02:00 step, ZPEER only ticks
   const schema = buildGridCloseCase("three-on-step", { dipMinute: 119 });
   const symbols = [GRID_REPLAY_SYMBOL, GRID_STOP_SYMBOL, GRID_PEER_SYMBOL];
@@ -2686,7 +2686,7 @@ const buildForcedHandoffCase = (name) => {
 };
 
 test("LOCKSTEP WATCH: an activation forced on minute 100 of a 1h span hands off first, so the peer's reserve of minute 60 is on the journal and the late one is refused", async ({ pass, fail }) => {
-  setConfig({ CC_BACKTEST_LOCKSTEP: true }, true);
+  setConfig({ CC_ENABLE_LOCKSTEP: true }, true);
   Budget.enable();
   const schema = buildForcedHandoffCase("activation");
   const key = { ...schema, backtest: true, name: BUDGET_NAME, initialCapital: BUDGET_CAPITAL };
@@ -2729,7 +2729,7 @@ const MIXED_COARSE_SYMBOL = "MIXEDCOARSEUSDT";
 const MIXED_COARSE_START = FRAME_START + 6 * HOUR_MS;
 
 test("LOCKSTEP: a 15m strategy on a 15m frame and a 4h strategy on a 1h frame starting six hours later sync up at that start and stay within the coarser step", async ({ pass, fail }) => {
-  setConfig({ CC_BACKTEST_LOCKSTEP: true }, true);
+  setConfig({ CC_ENABLE_LOCKSTEP: true }, true);
   const exchangeName = "lockstep-mixed-exchange";
   addExchangeSchema({
     exchangeName,
@@ -2830,7 +2830,7 @@ const LAUNCH_CAPITAL = 2_500;
 const LAUNCH_COST = 1_000;
 
 const runLaunchCase = async (name, lockstep) => {
-  setConfig({ CC_BACKTEST_LOCKSTEP: lockstep }, true);
+  setConfig({ CC_ENABLE_LOCKSTEP: lockstep }, true);
   Budget.enable();
   const schema = buildErrorCase(name, {
     positions: Object.fromEntries(LAUNCH_SYMBOLS.map((symbol) => [symbol, { at: FRAME_START, minutes: 180 }])),
@@ -2903,7 +2903,7 @@ const JOIN_FETCH_DELAY_MS = 200;
 test("LOCKSTEP: a symbol whose candle fetches wait on a macrotask joins before its fast peer runs ahead (no overdraft, the peer's 02:00 reserve is refused)", async ({ pass, fail }) => {
   // the candle-fetch mutex would queue the fast symbol's fetches behind the slow one's and hide the
   // window by accident; the join wait must hold without it (cached candles, mutex off)
-  setConfig({ CC_BACKTEST_LOCKSTEP: true, CC_ENABLE_CANDLE_FETCH_MUTEX: false }, true);
+  setConfig({ CC_ENABLE_LOCKSTEP: true, CC_ENABLE_CANDLE_FETCH_MUTEX: false }, true);
   try {
   Budget.enable();
   const exchangeName = "lockstep-join-exchange";
@@ -3098,7 +3098,7 @@ const failedSerialJoin = ({ ticks, warnings, done }, symbols, fail) => {
 };
 
 test("LOCKSTEP JOIN: ten symbols launched in a row, the exchange answers their first fetch one after the other (400 ms each): the join waits the 4 s for the last cursor instead of a fixed budget, no symbol ticks 01:00 before all ten ticked 00:00", async ({ pass, fail }) => {
-  setConfig({ CC_BACKTEST_LOCKSTEP: true, CC_ENABLE_CANDLE_FETCH_MUTEX: false }, true);
+  setConfig({ CC_ENABLE_LOCKSTEP: true, CC_ENABLE_CANDLE_FETCH_MUTEX: false }, true);
   try {
     // Phase 1: the Launcher loop; the k-th symbol registers its cursor about 400 * (k + 1) ms after the launch
     const serial = buildSerialCase("ten", Array(10).fill(400));
@@ -3112,7 +3112,7 @@ test("LOCKSTEP JOIN: ten symbols launched in a row, the exchange answers their f
 });
 
 test("LOCKSTEP JOIN: one straggler whose first fetch takes 2.5 s: the two others wait for it; with a fixed budget they would replay the whole frame before its first tick", async ({ pass, fail }) => {
-  setConfig({ CC_BACKTEST_LOCKSTEP: true, CC_ENABLE_CANDLE_FETCH_MUTEX: false }, true);
+  setConfig({ CC_ENABLE_LOCKSTEP: true, CC_ENABLE_CANDLE_FETCH_MUTEX: false }, true);
   try {
     // Phase 1: SERIAL0 and SERIAL1 register within a second, SERIAL2 only after 3.3 s
     const serial = buildSerialCase("straggler", [400, 400, 2500]);
@@ -3130,7 +3130,7 @@ const LONE_FETCH_MS = 2_500;
 const LONE_TICK_SLACK_MS = 1_000;
 
 test("LOCKSTEP JOIN: a lone Backtest.background outside the Launcher waits for nobody: its first tick follows its own 2.5 s start fetch within a beat, every timeframe ticks, no warning", async ({ pass, fail }) => {
-  setConfig({ CC_BACKTEST_LOCKSTEP: true }, true);
+  setConfig({ CC_ENABLE_LOCKSTEP: true }, true);
   // Phase 1: one symbol, its before-start price takes 2.5 s, no peer is ever launched (candle mutex at its default)
   const serial = buildSerialCase("lone", [LONE_FETCH_MS]);
   const [symbol] = serial.symbols;
@@ -3160,7 +3160,7 @@ const RUN_SYMBOL = "RUNUSDT";
 const RUN_PEER_SYMBOL = "RUNPEERUSDT";
 
 test("LOCKSTEP: a Backtest.run consumer next to a Backtest.background never hangs and keeps step once it is in", async ({ pass, fail }) => {
-  setConfig({ CC_BACKTEST_LOCKSTEP: true }, true);
+  setConfig({ CC_ENABLE_LOCKSTEP: true }, true);
   const schema = buildCase("run-mix", { [RUN_SYMBOL]: SLOW_TICK_MS });
   const iterations = [];
   const unProgress = listenBacktestProgress((event) => {
@@ -3208,7 +3208,7 @@ const STOP_B_AT = FRAME_START + 2 * HOUR_MS;
 const STOP_C_AT = FRAME_START + 5 * HOUR_MS;
 
 test("LOCKSTEP: a backtest stopped mid-replay (dispose) and another stopped idle (Backtest.stop) report done, release the lock and never block their peers", async ({ pass, fail }) => {
-  setConfig({ CC_BACKTEST_LOCKSTEP: true }, true);
+  setConfig({ CC_ENABLE_LOCKSTEP: true }, true);
   const schema = buildErrorCase("stop", {
     positions: {
       [STOP_A]: { at: FRAME_START, minutes: 30 },
@@ -3358,7 +3358,7 @@ const runRetickCase = async (schema) => {
 };
 
 test("LOCKSTEP: the re-ticked close minutes of one symbol keep the shared journal within one step of the other — no row arrives a whole timeframe behind the rows already written, and the ticks of one minute arrive in the order of the symbols", async ({ pass, fail }) => {
-  setConfig({ CC_BACKTEST_LOCKSTEP: true }, true);
+  setConfig({ CC_ENABLE_LOCKSTEP: true }, true);
   Budget.enable();
   const on = await runRetickCase(buildRetickCase("on", 5));
   const halfHourOpens = on.history.filter((r) => r.type === "reserve" && r.symbol === RETICK_A && r.timestamp % HOUR_MS === 30 * MIN_MS);
@@ -3381,7 +3381,7 @@ test("LOCKSTEP: the re-ticked close minutes of one symbol keep the shared journa
   if (outOfOrder.length) return fail(`the ticks of one minute must arrive in the order of the symbols (A before B), B came first on ${outOfOrder.map((t) => new Date(t).toISOString().slice(11, 16)).join(",")}; arrival order: ${describeRows(on.arrival)}`);
 
   // the control: with the lockstep off A runs ahead of the sleeping B and the journal falls out of step
-  setConfig({ CC_BACKTEST_LOCKSTEP: false }, true);
+  setConfig({ CC_ENABLE_LOCKSTEP: false }, true);
   const off = await runRetickCase(buildRetickCase("off", 300));
   if (off.maxLag < HOUR_MS) return fail(`the control did not bite: with the lockstep off the rows still arrived within a step (max lag ${off.maxLag / MIN_MS} min); arrival order: ${describeRows(off.arrival)}`);
   pass(`lockstep on: ${on.history.length} rows, ${halfHourOpens.length} re-ticked opens of A, max lag ${on.maxLag / MIN_MS} min, spread ${on.maxSpread / MIN_MS} min, ${ties.length} hourly ties all A before B; off: max lag ${off.maxLag / MIN_MS} min`);

@@ -7064,7 +7064,7 @@ const PROCESS_SCHEDULED_SIGNAL_CANDLES_FN = async (
     const touchHigh = candle.high;
     spanStart = i + 1;
 
-    // CC_BACKTEST_LOCKSTEP: a forced event does not reach the span-end ping that normally
+    // CC_ENABLE_LOCKSTEP: a forced event does not reach the span-end ping that normally
     // hands the lock off; let the parallel backtests reach this candle's clock first — the
     // candle's close, the clock the ping hands off with, so a watch that looks here and one
     // that does not order the peers' ticks and this candle's events the same way
@@ -7357,7 +7357,7 @@ const PROCESS_PENDING_SIGNAL_CANDLES_FN = async (
     const eventIndex = userQueued ? -1 : FIND_PENDING_STRATEGY_EVENT_INDEX_FN(self, signal, candles, spanFrom, i, candlesCount);
     if (eventIndex !== -1 && eventIndex < i && (forcedIndex === -1 || eventIndex < forcedIndex)) {
       TRACK_PENDING_EXTREMES_RANGE_FN(self, signal, candles, spanFrom, eventIndex, candlesCount, extremes);
-      // CC_BACKTEST_LOCKSTEP: the strategy writes on this candle, the peers must have reached its
+      // CC_ENABLE_LOCKSTEP: the strategy writes on this candle, the peers must have reached its
       // clock (the candle's close, the clock the ping hands off with)
       const eventClock = candles[eventIndex].timestamp + CANDLE_CLOSE_MS;
       await FEED_TIME_FN(self, eventClock);
@@ -7389,7 +7389,7 @@ const PROCESS_PENDING_SIGNAL_CANDLES_FN = async (
     const touchHigh = currentCandle.high;
     spanStart = i + 1;
 
-    // CC_BACKTEST_LOCKSTEP: a forced event does not reach the span-end ping that normally
+    // CC_ENABLE_LOCKSTEP: a forced event does not reach the span-end ping that normally
     // hands the lock off; let the parallel backtests reach this candle's clock first (the
     // candle's close, see the scheduled loop)
     if (forcedIndex !== -1) {

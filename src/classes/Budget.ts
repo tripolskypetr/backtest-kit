@@ -202,7 +202,7 @@ export interface IBudgetReserveRow extends IBudgetHistoryRowBase {
    * while it stood is on record for good: the `reject` rows of the reserves
    * refused in that window, and the warning logged at the recompute. The
    * budget never hides it (see the Budget class notes). Under
-   * `CC_BACKTEST_LOCKSTEP` the clocks of parallel backtests stay within one
+   * `CC_ENABLE_LOCKSTEP` the clocks of parallel backtests stay within one
    * timeframe, replays included, so this only arises with the flag off or
    * with ties inside one timeframe.
    */
@@ -1146,7 +1146,7 @@ const ASSERT_AMOUNT_FN = (method: string, amount: number): void => {
  *   reserves of that same minute;
  * - the budget itself never waits for another symbol and holds no lock of its
  *   own; the clocks of parallel backtests are kept together by the engine's
- *   `CC_BACKTEST_LOCKSTEP` (`Lockstep` in `BacktestLogicPrivateService.run`):
+ *   `CC_ENABLE_LOCKSTEP` (`Lockstep` in `BacktestLogicPrivateService.run`):
  *   every timeframe iteration runs under a process-wide FIFO mutex, and a
  *   candle replay hands it off at every timeframe boundary, so the symbols
  *   are at most one timeframe apart even while one of them replays a long

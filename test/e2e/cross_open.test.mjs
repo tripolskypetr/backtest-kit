@@ -52,7 +52,7 @@ const LONG = (hold) => ({ position: "long", priceTakeProfit: 119, priceStopLoss:
  * active ping of `issueAt` issues the command for B. Returns B's lifecycle and the issue clock.
  */
 const runCase = async (name, { issueAt, command }) => {
-  setConfig({ CC_BACKTEST_LOCKSTEP: true }, true);
+  setConfig({ CC_ENABLE_LOCKSTEP: true }, true);
   const exchangeName = `cross-open-exchange-${name}`;
   makeExchange(exchangeName);
   const a = { strategyName: `cross-open-a-${name}`, exchangeName, frameName: `cross-open-frame-a-${name}` };
@@ -127,7 +127,7 @@ test("CROSS OPEN: a setPendingSignal (adoption) issued for an idle daily strateg
 // there for the same strategy is taken on that very minute (the re-tick of the close minute).
 
 test("ITERATOR CLOCK: at every yield of Backtest.run the time meta gives the minute of the result just received, on a 4h watch, and a createSignal issued at the closed yield opens on the close minute", async ({ pass, fail }) => {
-  setConfig({ CC_BACKTEST_LOCKSTEP: false }, true);
+  setConfig({ CC_ENABLE_LOCKSTEP: false }, true);
   const ctx = { strategyName: "iterator-clock-strategy", exchangeName: "iterator-clock-exchange", frameName: "iterator-clock-frame" };
   makeExchange(ctx.exchangeName);
   let issued = false;

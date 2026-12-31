@@ -145,7 +145,7 @@ const QUEUED_OPEN_WAKE_FN = async (
   // under the lockstep the wake never steps behind the peers: a command stamped with a minute
   // the peers have passed (issued outside any execution context, with the strategy's own last
   // known minute) is taken at the frontier of the running backtests
-  const frontier = GLOBAL_CONFIG.CC_BACKTEST_LOCKSTEP
+  const frontier = GLOBAL_CONFIG.CC_ENABLE_LOCKSTEP
     ? Array.from(LOCKSTEP_CURSORS.values()).reduce((max, cursor) => Math.max(max, cursor.clock), -Infinity)
     : -Infinity;
   const wake = Math.max(minute, lastWhen + 60_000, frontier);
@@ -282,7 +282,7 @@ const WAIT_FOR_PEERS_FN = async (
 };
 
 /**
- * Lock hand-off inside a candle replay (CC_BACKTEST_LOCKSTEP).
+ * Lock hand-off inside a candle replay (CC_ENABLE_LOCKSTEP).
  *
  * BACKTEST_FN replays a whole array of candles under the lockstep lock, so the
  * symbol's clock would jump by the position lifetime while its peers wait on
@@ -317,7 +317,7 @@ const HANDOFF_FN = async (
   timestamp: number,
   context: { strategyName: string; exchangeName: string; frameName: string },
 ): Promise<void> => {
-  if (!GLOBAL_CONFIG.CC_BACKTEST_LOCKSTEP) {
+  if (!GLOBAL_CONFIG.CC_ENABLE_LOCKSTEP) {
     return;
   }
   const cursor = LOCKSTEP_CURSORS.get(CREATE_LOCKSTEP_KEY_FN(symbol, context));
@@ -1020,7 +1020,7 @@ const PROCESS_OPENED_SIGNAL_FN = async function*(
  * Memory efficient: streams results without array accumulation.
  * Supports early termination via break in consumer.
  *
- * With `CC_BACKTEST_LOCKSTEP` every timeframe iteration runs under the
+ * With `CC_ENABLE_LOCKSTEP` every timeframe iteration runs under the
  * process-wide `Lockstep` mutex, so parallel backtests advance one
  * timeframe at a time instead of drifting apart in logical time.
  */
@@ -1050,7 +1050,7 @@ export class BacktestLogicPrivateService {
   );
 
   /**
-   * Lock hand-off inside a candle replay (CC_BACKTEST_LOCKSTEP), called by
+   * Lock hand-off inside a candle replay (CC_ENABLE_LOCKSTEP), called by
    * `StrategyConnectionService` from its `onSchedulePing` / `onActivePing`
    * system callbacks on every replayed candle. See {@link HANDOFF_FN}.
    *
@@ -1106,7 +1106,7 @@ export class BacktestLogicPrivateService {
     const lockstepKey = CREATE_LOCKSTEP_KEY_FN(symbol, this.methodContextService.context);
     const cursor: TLockstepCursor = { locked: false, nextBoundary: 0, stepMs, clock: timeframes[0].getTime(), parked: null, joining: true, turn: 0 };
     LOCKSTEP_CURSORS.set(lockstepKey, cursor);
-    if (GLOBAL_CONFIG.CC_BACKTEST_LOCKSTEP) {
+    if (GLOBAL_CONFIG.CC_ENABLE_LOCKSTEP) {
       await JOIN_PEERS_FN(this, symbol);
     }
     cursor.joining = false;
@@ -1122,7 +1122,7 @@ export class BacktestLogicPrivateService {
 
     try {
       while (i < timeframes.length) {
-        // One timeframe per turn across parallel backtests (CC_BACKTEST_LOCKSTEP):
+        // One timeframe per turn across parallel backtests (CC_ENABLE_LOCKSTEP):
         // the lock spans the tick and the candle replay of a signal opened on it,
         // and is released in the finally before the next timeframe. Inside the
         // replay the ping hand-off (see handoff) lets the peers catch up at every
@@ -1152,7 +1152,7 @@ export class BacktestLogicPrivateService {
           // time barrier: no iteration starts before every running peer has reached its timeframe;
           // a peer's event may queue an open command meanwhile — the barrier wakes this strategy
           // on the minute after it and the iteration is re-entered there
-          if (GLOBAL_CONFIG.CC_BACKTEST_LOCKSTEP) {
+          if (GLOBAL_CONFIG.CC_ENABLE_LOCKSTEP) {
             const wake = retickAt === null && i > 0 ? () => QUEUED_OPEN_WAKE_FN(this, symbol, lastWhen, when.getTime()) : undefined;
             const wokeAt = await WAIT_FOR_PEERS_FN(this, cursor, when.getTime(), "start", false, wake);
             if (wokeAt !== null) {

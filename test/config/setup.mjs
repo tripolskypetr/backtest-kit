@@ -75,7 +75,7 @@ setConfig(
 
     CC_REPORT_SHOW_SIGNAL_NOTE: true, // Показываем заметки сигналов в отчете
 
-    CC_BACKTEST_LOCKSTEP: false, // Параллельные бэктесты в тестах независимы; lockstep проверяется отдельно в e2e/lockstep.test.mjs
+    CC_ENABLE_LOCKSTEP: false, // Параллельные бэктесты и live-раны в тестах независимы; lockstep проверяется отдельно в e2e/lockstep.test.mjs и e2e/live_lockstep.test.mjs (_run_live_lockstep.mjs)
   },
   true
 );
