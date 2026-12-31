@@ -9,14 +9,16 @@ import {
   IDividendDto, IPartialDto, IPartialCostDto, IAverageBuyDto,
 } from "../interfaces/Strategy.interface";
 import backtest from "../lib";
-import { exitEmitter, doneLiveSubject, backgroundSettledSubject } from "../config/emitters";
+import { exitEmitter, errorEmitter, doneLiveSubject, backgroundSettledSubject } from "../config/emitters";
 import { GLOBAL_CONFIG } from "../config/params";
 import {
+  errorData,
   getErrorMessage,
   memoize,
   not,
   randomString,
   singlerun,
+  trycatch,
 } from "functools-kit";
 import { Columns } from "../lib/services/markdown/LiveMarkdownService";
 import { ExchangeName } from "../interfaces/Exchange.interface";
@@ -142,6 +144,47 @@ const GET_LIVE_WHEN_FN = async (
   );
 
 /**
+ * Emits the done event of a live run: at the end of its task, or from the dispose
+ * function of `Live.background` once nothing keeps the run alive. Notification-only:
+ * a throwing `listenDoneLive` listener is logged and handed to the error channel,
+ * never propagated — from the end of the task it would reach `exitEmitter` and end
+ * the process, from the dispose function's promise chain it would be an unhandled
+ * rejection.
+ */
+const EMIT_DONE_FN = trycatch(
+  async (
+    symbol: string,
+    context: {
+      strategyName: StrategyName;
+      exchangeName: ExchangeName;
+    },
+  ): Promise<void> => {
+    await doneLiveSubject.next({
+      exchangeName: context.exchangeName,
+      strategyName: context.strategyName,
+      frameName: "",
+      backtest: false,
+      symbol,
+      when: await GET_LIVE_WHEN_FN(symbol, context),
+    });
+  },
+  {
+    fallback: (error, symbol, context) => {
+      const message = "Live EMIT_DONE_FN thrown";
+      const payload = {
+        symbol,
+        context,
+        error: errorData(error),
+        message: getErrorMessage(error),
+      };
+      backtest.loggerService.warn(message, payload);
+      console.warn(message, payload);
+      errorEmitter.next(error);
+    },
+  }
+);
+
+/**
  * Internal task function that runs live trading and handles completion.
  * Consumes live trading results and updates instance state flags.
  *
@@ -184,14 +227,7 @@ const INSTANCE_TASK_FN = async (
     })
   }
   if (!self._isDone) {
-    await doneLiveSubject.next({
-      exchangeName: context.exchangeName,
-      strategyName: context.strategyName,
-      frameName: "",
-      backtest: false,
-      symbol,
-      when: await GET_LIVE_WHEN_FN(symbol, context),
-    });
+    await EMIT_DONE_FN(symbol, context);
   }
   self._isDone = true;
 };
@@ -485,16 +521,22 @@ export class LiveInstance {
             return;
           }
           if (!this._isDone) {
-            await doneLiveSubject.next({
-              exchangeName: context.exchangeName,
-              strategyName: context.strategyName,
-              frameName: "",
-              backtest: false,
-              symbol,
-              when: await GET_LIVE_WHEN_FN(symbol, context),
-            });
+            await EMIT_DONE_FN(symbol, context);
           }
           this._isDone = true;
+        })
+        .catch((error) => {
+          // the chain runs after the dispose function returned: a throw here would be an unhandled rejection
+          const message = "Live.background dispose thrown";
+          const payload = {
+            symbol,
+            context,
+            error: errorData(error),
+            message: getErrorMessage(error),
+          };
+          backtest.loggerService.warn(message, payload);
+          console.warn(message, payload);
+          errorEmitter.next(error);
         });
       this._isStopped = true;
     };

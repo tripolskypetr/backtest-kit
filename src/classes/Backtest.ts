@@ -1,13 +1,15 @@
 import backtest from "../lib";
 import { IPublicSignalRow, StrategyName, CommitPayload, ISignalDto, IPendingSignalDto, StrategyStatus, IDividendDto, IPartialDto, IPartialCostDto, IAverageBuyDto } from "../interfaces/Strategy.interface";
-import { exitEmitter, doneBacktestSubject, backgroundSettledSubject } from "../config/emitters";
+import { exitEmitter, errorEmitter, doneBacktestSubject, backgroundSettledSubject } from "../config/emitters";
 import { GLOBAL_CONFIG } from "../config/params";
 import {
+  errorData,
   getErrorMessage,
   memoize,
   not,
   randomString,
   singlerun,
+  trycatch,
 } from "functools-kit";
 import { Columns } from "../lib/services/markdown/BacktestMarkdownService";
 import { ExchangeName } from "../interfaces/Exchange.interface";
@@ -162,6 +164,47 @@ const GET_BACKTEST_WHEN_FN = async (
 };
 
 /**
+ * Emits the done event of a backtest run: at the end of its task, or from the dispose
+ * function of `Backtest.background` once nothing keeps the run alive. Notification-only:
+ * a throwing `listenDoneBacktest` listener is logged and handed to the error channel,
+ * never propagated — from the end of the task it would reach `exitEmitter` and end the
+ * process, from the dispose function's promise chain it would be an unhandled rejection.
+ */
+const EMIT_DONE_FN = trycatch(
+  async (
+    symbol: string,
+    context: {
+      strategyName: StrategyName;
+      exchangeName: ExchangeName;
+      frameName: FrameName;
+    },
+  ): Promise<void> => {
+    await doneBacktestSubject.next({
+      exchangeName: context.exchangeName,
+      strategyName: context.strategyName,
+      frameName: context.frameName,
+      backtest: true,
+      symbol,
+      when: await GET_BACKTEST_WHEN_FN(symbol, context),
+    });
+  },
+  {
+    fallback: (error, symbol, context) => {
+      const message = "Backtest EMIT_DONE_FN thrown";
+      const payload = {
+        symbol,
+        context,
+        error: errorData(error),
+        message: getErrorMessage(error),
+      };
+      backtest.loggerService.warn(message, payload);
+      console.warn(message, payload);
+      errorEmitter.next(error);
+    },
+  }
+);
+
+/**
  * Internal task function that runs backtest and handles completion.
  * Consumes backtest results and updates instance state flags.
  *
@@ -206,14 +249,7 @@ const INSTANCE_TASK_FN = async (
     })
   }
   if (!self._isDone) {
-    await doneBacktestSubject.next({
-      exchangeName: context.exchangeName,
-      strategyName: context.strategyName,
-      frameName: context.frameName,
-      backtest: true,
-      symbol,
-      when: await GET_BACKTEST_WHEN_FN(symbol, context),
-    });
+    await EMIT_DONE_FN(symbol, context);
   }
   self._isDone = true;
 };
@@ -509,16 +545,22 @@ export class BacktestInstance {
             return;
           }
           if (!this._isDone) {
-            await doneBacktestSubject.next({
-              exchangeName: context.exchangeName,
-              strategyName: context.strategyName,
-              frameName: context.frameName,
-              backtest: true,
-              symbol,
-              when: await GET_BACKTEST_WHEN_FN(symbol, context),
-            });
+            await EMIT_DONE_FN(symbol, context);
           }
           this._isDone = true;
+        })
+        .catch((error) => {
+          // the chain runs after the dispose function returned: a throw here would be an unhandled rejection
+          const message = "Backtest.background dispose thrown";
+          const payload = {
+            symbol,
+            context,
+            error: errorData(error),
+            message: getErrorMessage(error),
+          };
+          backtest.loggerService.warn(message, payload);
+          console.warn(message, payload);
+          errorEmitter.next(error);
         });
       this._isStopped = true;
     };

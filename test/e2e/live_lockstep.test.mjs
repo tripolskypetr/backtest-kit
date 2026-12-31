@@ -30,17 +30,20 @@ import { Subject, sleep, getErrorMessage } from "functools-kit";
 /**
  * CC_ENABLE_LOCKSTEP in LIVE: several live runs go through Live.background in one process, some
  * strategies block inside getSignal (a sleep longer than a candle), the others return at once.
- * Every tick emits a live signal event with its `when` (the minute the run woke up for); the
- * spread between the latest `when` of the symbols is the clock divergence. The mirror of
- * e2e/lockstep.test.mjs on the live loop: real minutes, so the file runs through its own runner
- * (`node ./test/_run_live_lockstep.mjs`, about an hour; LIVE_LOCKSTEP_CASES=on,off for a subset).
+ * Every tick emits a live signal event with its `when` (the minute the run woke up for) at the END
+ * of the tick; the lag of the arrival order — a tick of an earlier minute arriving after a tick of
+ * a later one — is the clock divergence (the spread of the latest `when` per symbol cannot tell a
+ * minute the group skipped together from a lagging peer). The mirror of e2e/lockstep.test.mjs on
+ * the live loop, on REAL minute candles: every case takes minutes, so the file runs through its own
+ * runner (`node ./test/_run_live_lockstep.mjs`). e2e/live_lockstep_fast.test.mjs is the same file
+ * on an accelerated clock, part of test/index.mjs.
  *
- *   on       - two symbols: the fast one cannot run ahead, the spread never exceeds one minute
- *   off      - two symbols: the fast one ticks two minutes ahead while the slow one sits in getSignal
- *   on x10   - ten symbols with different tick delays: the spread still never exceeds one minute
+ *   on       - two symbols: the fast one cannot run ahead, no tick arrives behind a later minute
+ *   off      - two symbols: the fast one ticks the next minutes while the slow one sits in getSignal,
+ *              whose tick then arrives a minute or more behind
+ *   on x10   - ten symbols with different tick delays: still no tick behind a later minute
  *   ping     - no getSignal at all: the position is opened from listenIdlePing via
- *              Live.commitCreateSignal; a one-minute position closes by time_expired on the next
- *              tick, so the spread is bounded by lifetime + 1 minute
+ *              Live.commitCreateSignal; a one-minute position closes by time_expired on the next tick
  *   budget   - the Budget is driven from the live signal events: _reserve on open (dated at
  *              pendingAt), _release on close. Capital fits one position; the slow symbol opens on
  *              its first minute but its row lands only after its 70 s getSignal, the fast symbol
@@ -58,8 +61,8 @@ import { Subject, sleep, getErrorMessage } from "functools-kit";
  *              tick, capital for two: two reserves, three refusals, no overdraft, lockstep on and off
  *   join     - one symbol's before-start fetch takes seconds (a slow exchange): Lookup registers it
  *              synchronously while its lockstep cursor appears only after that fetch. The fast symbol
- *              waits for the cursor instead of ticking alone: both first ticks share the minute and
- *              run in key order
+ *              waits for the cursor instead of ticking alone: the slow symbol's first tick arrives
+ *              first (key order) and the fast one never ticks an earlier minute
  *   serial   - ten starts answered one after the other: no symbol ticks its second minute before
  *              every launched symbol ticked its first, first ticks of one minute in key order
  *   lone     - a lone Live.background waits for nobody: its first tick follows its own start fetch
@@ -75,6 +78,7 @@ import { Subject, sleep, getErrorMessage } from "functools-kit";
  * evaluates one candle, there is no replay and nothing to hand off inside a tick.
  */
 const MIN_MS = 60_000;
+const HOUR_MS = 3_600_000;
 
 /** The slow strategy blocks this long inside getSignal: longer than a candle, so its tick crosses a minute boundary */
 const SLOW_TICK_MS = 70_000;
@@ -98,13 +102,6 @@ const MANY_SYMBOLS = Array.from({ length: 10 }, (_, i) => `LS${i}USDT`);
 const MANY_TICK_MS = Object.fromEntries(MANY_SYMBOLS.map((symbol, i) => [symbol, i % 2 ? 2_000 * i : 0]));
 
 const GIVE_UP_MESSAGE = "liveLogicPrivateService lockstep gave up";
-
-/** LIVE_LOCKSTEP_CASES=on,off,... runs a subset of the cases */
-const CASES = process.env.LIVE_LOCKSTEP_CASES ? new Set(process.env.LIVE_LOCKSTEP_CASES.split(",")) : null;
-const livetest = (tag, title, fn) => {
-  if (CASES && !CASES.has(tag)) return;
-  test(title, fn);
-};
 
 const flatCandles = (since, limit, price = 100) => {
   const out = [];
@@ -156,18 +153,20 @@ const toTick = (event) => ({
   ms: Date.now(),
 });
 
-/** The largest spread (ms) between the symbols' latest `when`, over every tick once all of them had ticked */
-const spreadOf = (events, symbols) => {
-  const latest = new Map();
-  let maxSpread = 0;
-  for (const { symbol, when } of events) {
-    latest.set(symbol, when);
-    if (latest.size === symbols.length) {
-      const whens = Array.from(latest.values());
-      maxSpread = Math.max(maxSpread, Math.max(...whens) - Math.min(...whens));
-    }
+/**
+ * The largest step back in logical time along the arrival order (ms): a tick of minute X arriving
+ * after a tick of minute Y > X of ANY symbol was written by a run lagging behind its peers. Under
+ * the lockstep it is 0 — no tick of a minute starts before every peer has reached that minute —
+ * whatever minutes the group skipped together.
+ */
+const lagOf = (events) => {
+  let latest = -Infinity;
+  let maxLag = 0;
+  for (const { when } of events) {
+    if (latest - when > maxLag) maxLag = latest - when;
+    if (when > latest) latest = when;
   }
-  return maxSpread;
+  return maxLag;
 };
 
 const minutesOf = (events, symbol) => new Set(events.filter((e) => e.symbol === symbol).map((e) => e.when)).size;
@@ -187,8 +186,8 @@ const waitForExit = async (schema, symbols) => {
 
 /**
  * Runs every symbol in the background until `until(events)` holds (or the deadline passes), stops
- * them and waits for the runs to leave. Returns every tick in arrival order, the largest clock
- * spread, the errors and the distinct minutes per symbol. Throws on an error unless `failOnError` is off.
+ * them and waits for the runs to leave. Returns every tick in arrival order, the lag of that order,
+ * the errors and the distinct minutes per symbol. Throws on an error unless `failOnError` is off.
  */
 const runCase = async (schema, symbols, { until = untilMinutes(symbols, CASE_MINUTES), timeoutMs = CASE_TIMEOUT_MS, failOnError = true } = {}) => {
   const events = [];
@@ -226,7 +225,7 @@ const runCase = async (schema, symbols, { until = untilMinutes(symbols, CASE_MIN
     errors,
     inTime,
     left,
-    maxSpread: spreadOf(events, symbols),
+    maxLag: lagOf(events),
     minutes: Object.fromEntries(symbols.map((symbol) => [symbol, minutesOf(events, symbol)])),
   };
 };
@@ -258,38 +257,38 @@ const failedMinutes = (minutes, fail, expected = CASE_MINUTES) => {
 
 // ── on / off / x10 ───────────────────────────────────────────────────────────
 
-livetest("on", "LIVE LOCKSTEP: with CC_ENABLE_LOCKSTEP the fast live run never ticks more than one minute ahead of the one blocked in getSignal", async ({ pass, fail }) => {
+test("LIVE LOCKSTEP: with CC_ENABLE_LOCKSTEP no tick of the fast live run arrives behind a later minute of the one blocked in getSignal", async ({ pass, fail }) => {
   setConfig({ CC_ENABLE_LOCKSTEP: true }, true);
   const symbols = [SLOW_SYMBOL, FAST_SYMBOL];
   const schema = buildCase("on", { [SLOW_SYMBOL]: SLOW_TICK_MS });
-  const { events, maxSpread, minutes, left } = await runCase(schema, symbols);
+  const { events, maxLag, minutes, left } = await runCase(schema, symbols);
   if (failedMinutes(minutes, fail)) return;
-  if (maxSpread > MIN_MS) return fail(`clocks diverged by ${maxSpread / MIN_MS} minutes with lockstep on (expected at most 1): ${describeTicks(events)}`);
+  if (maxLag > 0) return fail(`a tick arrived ${maxLag / MIN_MS} minute(s) behind a later one with lockstep on: ${describeTicks(events)}`);
   if (!left) return fail("the stopped runs did not leave");
-  pass(`lockstep on: max spread ${maxSpread / MIN_MS} minute(s) over ${events.length} ticks: ${describeTicks(events)}`);
+  pass(`lockstep on: lag 0 over ${events.length} ticks: ${describeTicks(events)}`);
 });
 
-livetest("off", "LIVE LOCKSTEP: without CC_ENABLE_LOCKSTEP the fast live run ticks two minutes ahead of the blocked one (the harness detects divergence)", async ({ pass, fail }) => {
+test("LIVE LOCKSTEP: without CC_ENABLE_LOCKSTEP the fast live run ticks the next minute while the blocked one is still on the previous (the harness detects divergence)", async ({ pass, fail }) => {
   setConfig({ CC_ENABLE_LOCKSTEP: false }, true);
   const symbols = [SLOW_SYMBOL, FAST_SYMBOL];
   const schema = buildCase("off", { [SLOW_SYMBOL]: SLOW_TICK_MS });
-  const { events, maxSpread, inTime } = await runCase(schema, symbols, { until: (events) => spreadOf(events, symbols) > MIN_MS });
-  if (!inTime || maxSpread <= MIN_MS) return fail(`expected the clocks to diverge by more than one minute with lockstep off, got ${maxSpread / MIN_MS}: ${describeTicks(events)}`);
-  pass(`lockstep off: max spread ${maxSpread / MIN_MS} minutes over ${events.length} ticks`);
+  const { events, maxLag, inTime } = await runCase(schema, symbols, { until: (events) => lagOf(events) >= MIN_MS });
+  if (!inTime || maxLag < MIN_MS) return fail(`expected a tick to arrive at least a minute behind a later one with lockstep off, got ${maxLag / MIN_MS}: ${describeTicks(events)}`);
+  pass(`lockstep off: lag ${maxLag / MIN_MS} minute(s) over ${events.length} ticks: ${describeTicks(events)}`);
 });
 
-livetest("many", "LIVE LOCKSTEP: ten background live runs with different tick delays stay within one minute of each other", async ({ pass, fail }) => {
+test("LIVE LOCKSTEP: ten background live runs with different tick delays never arrive behind a later minute of each other", async ({ pass, fail }) => {
   setConfig({ CC_ENABLE_LOCKSTEP: true }, true);
   const schema = buildCase("many", MANY_TICK_MS);
-  const { events, maxSpread, minutes } = await runCase(schema, MANY_SYMBOLS);
+  const { events, maxLag, minutes } = await runCase(schema, MANY_SYMBOLS);
   if (failedMinutes(minutes, fail)) return;
-  if (maxSpread > MIN_MS) return fail(`clocks diverged by ${maxSpread / MIN_MS} minutes across ${MANY_SYMBOLS.length} live runs (expected at most 1)`);
-  pass(`lockstep on x${MANY_SYMBOLS.length}: max spread ${maxSpread / MIN_MS} minute(s) over ${events.length} ticks`);
+  if (maxLag > 0) return fail(`a tick arrived ${maxLag / MIN_MS} minute(s) behind a later one across ${MANY_SYMBOLS.length} live runs: ${describeTicks(events)}`);
+  pass(`lockstep on x${MANY_SYMBOLS.length}: lag 0 over ${events.length} ticks`);
 });
 
 // ── A position opened from the idle ping ─────────────────────────────────────
 
-livetest("ping", "LIVE LOCKSTEP: a strategy without getSignal that opens from listenIdlePing + Live.commitCreateSignal stays in lockstep", async ({ pass, fail }) => {
+test("LIVE LOCKSTEP: a strategy without getSignal that opens from listenIdlePing + Live.commitCreateSignal stays in lockstep", async ({ pass, fail }) => {
   setConfig({ CC_ENABLE_LOCKSTEP: true }, true);
   const symbols = [SLOW_SYMBOL, FAST_SYMBOL];
   const tickDelayMs = { [SLOW_SYMBOL]: SLOW_TICK_MS };
@@ -319,7 +318,7 @@ livetest("ping", "LIVE LOCKSTEP: a strategy without getSignal that opens from li
   } finally {
     unPing();
   }
-  const { events, maxSpread, inTime } = result;
+  const { events, maxLag, inTime } = result;
   if (!inTime) return fail(`every symbol must open from its idle ping and close within ${CASE_TIMEOUT_MS / MIN_MS} min: ${describeTicks(events)}`);
   for (const symbol of symbols) {
     const opened = events.filter((e) => e.symbol === symbol && e.action === "opened").length;
@@ -327,9 +326,8 @@ livetest("ping", "LIVE LOCKSTEP: a strategy without getSignal that opens from li
     if (opened < 1 || closed.length < 1) return fail(`${symbol}: expected a position opened from the idle ping and closed, got opened=${opened} closed=${closed.length}`);
     if (closed[0].closeReason !== "time_expired") return fail(`${symbol}: flat candles must close the position by time_expired, got ${closed[0].closeReason}`);
   }
-  const bound = 1 * MIN_MS + MIN_MS;
-  if (maxSpread > bound) return fail(`clocks diverged by ${maxSpread / MIN_MS} minutes (expected at most lifetime + 1 = ${bound / MIN_MS})`);
-  pass(`lockstep on, idle ping: max spread ${maxSpread / MIN_MS} minute(s): ${describeTicks(events)}`);
+  if (maxLag > 0) return fail(`a tick arrived ${maxLag / MIN_MS} minute(s) behind a later one: ${describeTicks(events)}`);
+  pass(`lockstep on, idle ping: lag 0: ${describeTicks(events)}`);
 });
 
 // ── Budget driven from the live signal events ────────────────────────────────
@@ -337,12 +335,13 @@ livetest("ping", "LIVE LOCKSTEP: a strategy without getSignal that opens from li
 const BUDGET_NAME = "fund";
 const BUDGET_CAPITAL = 1_500;
 const BUDGET_COST = 1_000;
-const HOUR_MS = 3_600_000;
 
 /**
  * FAST: idle on its first tick, a one-minute long on every tick after it (its first reserve is dated on
- * its SECOND minute). SLOW: a 70 s getSignal on its first tick, then a one-minute long on every tick (its
- * first reserve is dated on its FIRST minute but lands after the 70 s).
+ * its SECOND tick minute). SLOW: a 70 s getSignal on its first tick, then a THREE-minute long on every
+ * tick (its first reserve is dated on its FIRST minute but lands after the 70 s, and the position is
+ * still open when the fast symbol opens — under the lockstep the group skips the minute the 70 s ran
+ * into, so the fast symbol's second tick is two minutes after its first).
  */
 const buildBudgetCase = (name) => {
   const calls = new Map();
@@ -352,6 +351,7 @@ const buildBudgetCase = (name) => {
       calls.set(symbol, count);
       if (symbol === FAST_SYMBOL && count === 1) return null;
       if (symbol === SLOW_SYMBOL && count === 1) await sleep(SLOW_TICK_MS);
+      if (symbol === SLOW_SYMBOL) return { ...LONG_DTO, cost: BUDGET_COST, minuteEstimatedTime: 3 };
       return { ...LONG_DTO, cost: BUDGET_COST };
     },
   });
@@ -360,7 +360,7 @@ const buildBudgetCase = (name) => {
 const budgetKey = (schema, initialCapital = BUDGET_CAPITAL) => ({ ...schema, frameName: "", backtest: false, name: BUDGET_NAME, initialCapital });
 
 /** Reserves on every open (dated at pendingAt), releases on every close; returns the journal, the refusals and the arrival order */
-const runBudgetCase = async (schema, symbols, { initialCapital = BUDGET_CAPITAL, until, slowControlMs = 0 } = {}) => {
+const runBudgetCase = async (schema, symbols, { initialCapital = BUDGET_CAPITAL, until } = {}) => {
   Budget.enable();
   const key = budgetKey(schema, initialCapital);
   const contextOf = (symbol, when) => ({ ...key, symbol, when });
@@ -369,7 +369,6 @@ const runBudgetCase = async (schema, symbols, { initialCapital = BUDGET_CAPITAL,
   const unSignal = listenSignalLive(async (event) => {
     if (event.strategyName !== schema.strategyName) return;
     if (event.action === "opened") {
-      if (slowControlMs && event.symbol === SLOW_SYMBOL) await sleep(slowControlMs);
       const ok = await Budget._reserve({ id: event.signal.id, amount: BUDGET_COST, note: event.symbol }, contextOf(event.symbol, new Date(event.signal.pendingAt)));
       outcomes.push({ symbol: event.symbol, ok, when: event.signal.pendingAt });
       if (!ok) rejects.push({ symbol: event.symbol, when: event.signal.pendingAt });
@@ -391,10 +390,10 @@ const runBudgetCase = async (schema, symbols, { initialCapital = BUDGET_CAPITAL,
 
 const describeRows = (rows) => rows.map((r) => `${r.type}:${r.symbol?.replace("USDT", "")}@${new Date(r.timestamp).toISOString().slice(11, 16)}${r.overdraft !== undefined ? `(overdraft ${r.overdraft})` : ""}`).join(", ");
 
-livetest("budget", "LIVE LOCKSTEP + BUDGET: with lockstep the fast symbol's reserve waits for the slow symbol's row and is refused instead of overdrafting", async ({ pass, fail }) => {
+test("LIVE LOCKSTEP + BUDGET: with lockstep the fast symbol's reserve waits for the slow symbol's row and is refused instead of overdrafting", async ({ pass, fail }) => {
   setConfig({ CC_ENABLE_LOCKSTEP: true }, true);
   const symbols = [SLOW_SYMBOL, FAST_SYMBOL];
-  const { history, arrival, rejects, maxSpread, events } = await runBudgetCase(buildBudgetCase("budget-on"), symbols, {
+  const { history, arrival, rejects, maxLag, events } = await runBudgetCase(buildBudgetCase("budget-on"), symbols, {
     until: (_events, outcomes) => symbols.every((symbol) => outcomes.some((o) => o.symbol === symbol)),
   });
   const slowReserve = arrival.find((r) => r.type === "reserve" && r.symbol === SLOW_SYMBOL);
@@ -407,31 +406,31 @@ livetest("budget", "LIVE LOCKSTEP + BUDGET: with lockstep the fast symbol's rese
   if (overdrafts.length) return fail(`lockstep on: expected no overdraft, got ${describeRows(overdrafts)}`);
   const negativeRow = history.find((r) => r.balance.free < 0);
   if (negativeRow) return fail(`lockstep on: free balance went negative at ${describeRows([negativeRow])}`);
-  pass(`lockstep on + budget: ${rejects.length} refused, 0 overdraft, spread ${maxSpread / MIN_MS} min, ${events.length} ticks, journal: ${describeRows(history)}`);
+  pass(`lockstep on + budget: ${rejects.length} refused, 0 overdraft, lag ${maxLag / MIN_MS} min, ${events.length} ticks, journal: ${describeRows(history)}`);
 });
 
-livetest("budget", "LIVE LOCKSTEP + BUDGET: without lockstep the slow symbol's reserve lands behind the fast symbol's later row and leaves an overdraft on it", async ({ pass, fail }) => {
+test("LIVE LOCKSTEP + BUDGET: without lockstep the slow symbol's reserve lands behind the fast symbol's later row and leaves an overdraft on it", async ({ pass, fail }) => {
   setConfig({ CC_ENABLE_LOCKSTEP: false }, true);
   const symbols = [SLOW_SYMBOL, FAST_SYMBOL];
-  const { history, maxSpread } = await runBudgetCase(buildBudgetCase("budget-off"), symbols, {
+  const { history, maxLag } = await runBudgetCase(buildBudgetCase("budget-off"), symbols, {
     until: (_events, outcomes) => symbols.every((symbol) => outcomes.some((o) => o.symbol === symbol)),
   });
   const overdrafts = history.filter((r) => r.type === "reserve" && r.overdraft !== undefined);
   if (!overdrafts.length) return fail(`lockstep off: expected an overdraft on a fast reserve, journal: ${describeRows(history)}`);
   if (overdrafts.some((r) => r.symbol !== FAST_SYMBOL)) return fail(`the overdraft must be on the fast symbol's rows, got ${describeRows(overdrafts)}`);
-  pass(`lockstep off + budget: ${overdrafts.length} overdraft row(s), spread ${maxSpread / MIN_MS} min, journal: ${describeRows(history)}`);
+  pass(`lockstep off + budget: ${overdrafts.length} overdraft row(s), lag ${maxLag / MIN_MS} min, journal: ${describeRows(history)}`);
 });
 
-/** Rows of the opening round (the first minute and the one after it) without the run-specific ids and absolute minutes */
+/** Rows of the opening round (the first minute and the two after it: the fast symbol's first row is two minutes in) without the run-specific ids and absolute minutes */
 const openingShape = (rows) => {
   if (!rows.length) return [];
   const first = Math.min(...rows.map((r) => r.timestamp));
   return rows
-    .filter((r) => r.timestamp <= first + MIN_MS)
+    .filter((r) => r.timestamp <= first + 2 * MIN_MS)
     .map((r) => [r.type, r.symbol, (r.timestamp - first) / MIN_MS, "amount" in r ? r.amount : null, "requested" in r ? r.requested : null, r.balance.capital, r.balance.deployed, r.balance.free, r.overdraft ?? null].join("|"));
 };
 
-livetest("order", "LIVE LOCKSTEP + BUDGET: the opening round of the journal is the same whatever order the symbols were launched in", async ({ pass, fail }) => {
+test("LIVE LOCKSTEP + BUDGET: the opening round of the journal is the same whatever order the symbols were launched in", async ({ pass, fail }) => {
   setConfig({ CC_ENABLE_LOCKSTEP: true }, true);
   const until = (symbols) => (_events, outcomes) => symbols.every((symbol) => outcomes.some((o) => o.symbol === symbol));
   const first = await runBudgetCase(buildBudgetCase("order-a"), [SLOW_SYMBOL, FAST_SYMBOL], { until: until([SLOW_SYMBOL, FAST_SYMBOL]) });
@@ -461,7 +460,7 @@ const waitForLaterTick = async (schema, symbol, after, timeoutMs) => {
   }
 };
 
-livetest("break", "LIVE LOCKSTEP: a consumer breaking out of Live.run releases the lock, the peer run keeps ticking", async ({ pass, fail }) => {
+test("LIVE LOCKSTEP: a consumer breaking out of Live.run releases the lock, the peer run keeps ticking", async ({ pass, fail }) => {
   setConfig({ CC_ENABLE_LOCKSTEP: true }, true);
   const schema = buildCase("break", {}, {
     // PEER ticks without signals; FAST opens on every tick and its consumer leaves on the first opened event,
@@ -492,7 +491,7 @@ livetest("break", "LIVE LOCKSTEP: a consumer breaking out of Live.run releases t
   pass(`peer ticked on after the consumer broke out of Live.run mid-tick at ${new Date(left.createdAt).toISOString().slice(11, 16)}`);
 });
 
-livetest("fatal", "LIVE LOCKSTEP: a run whose tick fails on every candle releases the lock and retries, the peer and a probe keep ticking", async ({ pass, fail }) => {
+test("LIVE LOCKSTEP: a run whose tick fails on every candle releases the lock and retries, the peer and a probe keep ticking", async ({ pass, fail }) => {
   setConfig({ CC_ENABLE_LOCKSTEP: true }, true);
   const DEAD_SYMBOL = "DEADUSDT";
   const schema = buildCase("fatal", {}, {
@@ -513,7 +512,7 @@ livetest("fatal", "LIVE LOCKSTEP: a run whose tick fails on every candle release
   pass(`peer ticked ${minutes[PEER_SYMBOL]} minutes while the dead run failed ${deadErrors.length} ticks, probe ticked`);
 });
 
-livetest("listeners", "LIVE LOCKSTEP: listeners throwing on every other live event never hang the lock: both symbols keep ticking and a probe ticks after", async ({ pass, fail }) => {
+test("LIVE LOCKSTEP: listeners throwing on every other live event never hang the lock: both symbols keep ticking and a probe ticks after", async ({ pass, fail }) => {
   setConfig({ CC_ENABLE_LOCKSTEP: true }, true);
   const symbols = [SLOW_SYMBOL, FAST_SYMBOL];
   const schema = buildCase("listeners", {}, { getSignal: async () => ({ ...LONG_DTO }) });
@@ -585,13 +584,13 @@ const checkLaunch = ({ inTime, history, rejects, outcomes }, fail) => {
   return true;
 };
 
-livetest("launch", "LIVE LOCKSTEP: five symbols launched in a row all opening on the first tick: two reserves, three refusals, no overdraft (lockstep on)", async ({ pass, fail }) => {
+test("LIVE LOCKSTEP: five symbols launched in a row all opening on the first tick: two reserves, three refusals, no overdraft (lockstep on)", async ({ pass, fail }) => {
   const result = await runLaunchCase("launch-on", true);
   if (!checkLaunch(result, fail)) return;
   pass(`lockstep on: ${describeRows(result.history.slice(0, 5))}`);
 });
 
-livetest("launch", "LIVE LOCKSTEP: the same synchronized launch without lockstep: still refusals, never an overdraft (equal timestamps are in the fold)", async ({ pass, fail }) => {
+test("LIVE LOCKSTEP: the same synchronized launch without lockstep: still refusals, never an overdraft (equal timestamps are in the fold)", async ({ pass, fail }) => {
   const result = await runLaunchCase("launch-off", false);
   if (!checkLaunch(result, fail)) return;
   pass(`lockstep off: ${describeRows(result.history.slice(0, 5))}`);
@@ -623,7 +622,7 @@ const buildSerialCase = (name, symbols, firstFetchDelays) => {
 };
 
 /** The first tick of every symbol, in arrival order */
-const firstTicks = (events, symbols) => symbols.map((symbol) => events.find((e) => e.symbol === symbol)).filter(Boolean).sort((a, b) => a.ms - b.ms);
+const firstTicks = (events, symbols) => symbols.map((symbol) => events.find((e) => e.symbol === symbol)).filter(Boolean).sort((a, b) => events.indexOf(a) - events.indexOf(b));
 
 /**
  * Fails on the join contract: no symbol ticks past its first minute before every launched symbol has
@@ -643,7 +642,7 @@ const failedJoin = (events, symbols, fail) => {
   return false;
 };
 
-livetest("join", "LIVE LOCKSTEP JOIN: a symbol whose start fetch takes 3 s is waited for: the fast peer's first tick shares its minute and comes after it (key order)", async ({ pass, fail }) => {
+test("LIVE LOCKSTEP JOIN: a symbol whose start fetch takes 3 s is waited for: the fast peer's first tick comes after it (key order) and never on an earlier minute", async ({ pass, fail }) => {
   setConfig({ CC_ENABLE_LOCKSTEP: true, CC_ENABLE_CANDLE_FETCH_MUTEX: false }, true);
   try {
     const symbols = [JOIN_FAST_SYMBOL, JOIN_SLOW_SYMBOL];
@@ -653,14 +652,14 @@ livetest("join", "LIVE LOCKSTEP JOIN: a symbol whose start fetch takes 3 s is wa
     if (failedJoin(events, symbols, fail)) return;
     const [first, second] = firstTicks(events, symbols);
     if (first.symbol !== JOIN_SLOW_SYMBOL) return fail(`the slow symbol (smaller key) must tick first once joined, got ${describeTicks(events)}`);
-    if (first.when !== second.when) return fail(`both first ticks must share the minute, got ${describeTicks(events)}`);
+    if (second.when < first.when) return fail(`the fast symbol ticked an earlier minute than the slow one it waited for: ${describeTicks(events)}`);
     pass(`slow peer joined in time: ${describeTicks(events)}`);
   } finally {
     setConfig({ CC_ENABLE_CANDLE_FETCH_MUTEX: true }, true);
   }
 });
 
-livetest("serial", "LIVE LOCKSTEP JOIN: ten symbols launched in a row, the exchange answers their first fetch one after the other (400 ms each): no symbol ticks its second minute before all ten ticked their first, first ticks in key order", async ({ pass, fail }) => {
+test("LIVE LOCKSTEP JOIN: ten symbols launched in a row, the exchange answers their first fetch one after the other (400 ms each): no symbol ticks its second minute before all ten ticked their first, first ticks in key order", async ({ pass, fail }) => {
   setConfig({ CC_ENABLE_LOCKSTEP: true, CC_ENABLE_CANDLE_FETCH_MUTEX: false }, true);
   try {
     const symbols = Array.from({ length: 10 }, (_, i) => `SERIAL${i}USDT`);
@@ -678,7 +677,7 @@ livetest("serial", "LIVE LOCKSTEP JOIN: ten symbols launched in a row, the excha
 const LONE_FETCH_MS = 2_500;
 const LONE_TICK_SLACK_MS = 1_500;
 
-livetest("lone", "LIVE LOCKSTEP JOIN: a lone Live.background outside the Launcher waits for nobody: its first tick follows its own 2.5 s start fetch within a beat", async ({ pass, fail }) => {
+test("LIVE LOCKSTEP JOIN: a lone Live.background outside the Launcher waits for nobody: its first tick follows its own 2.5 s start fetch within a beat", async ({ pass, fail }) => {
   setConfig({ CC_ENABLE_LOCKSTEP: true }, true);
   const symbol = "LONEUSDT";
   const schema = buildSerialCase("lone", [symbol], [LONE_FETCH_MS]);
@@ -697,7 +696,7 @@ livetest("lone", "LIVE LOCKSTEP JOIN: a lone Live.background outside the Launche
 const RUN_SYMBOL = "RUNUSDT";
 const RUN_TICK_MS = 20_000;
 
-livetest("run", "LIVE LOCKSTEP: a Live.run consumer next to a Live.background never hangs, keeps step once it is in, and leaves the lock on Live.stop", async ({ pass, fail }) => {
+test("LIVE LOCKSTEP: a Live.run consumer next to a Live.background never hangs, keeps step once it is in, and leaves the lock on Live.stop", async ({ pass, fail }) => {
   setConfig({ CC_ENABLE_LOCKSTEP: true }, true);
   const schema = buildCase("run-mix", { [RUN_SYMBOL]: RUN_TICK_MS });
   const symbols = [RUN_SYMBOL, PEER_SYMBOL];
@@ -728,12 +727,12 @@ livetest("run", "LIVE LOCKSTEP: a Live.run consumer next to a Live.background ne
   await waitForExit(schema, [PEER_SYMBOL]);
   if (!inTime) return fail(`both runs must tick ${CASE_MINUTES} minutes within ${CASE_TIMEOUT_MS / MIN_MS} min: ${describeTicks(events)}`);
   if (!finished) return fail(`the Live.run consumer did not finish within ${EXIT_TIMEOUT_MS} ms after Live.stop`);
-  // from the run's first tick on, the two never drift apart by more than a minute
+  // from the run's first tick on, no tick of either arrives behind a later minute of the other
   const firstRun = events.findIndex((e) => e.symbol === RUN_SYMBOL);
-  const maxSpread = spreadOf(events.slice(firstRun), symbols);
-  if (maxSpread > MIN_MS) return fail(`after the run joined the clocks drifted by ${maxSpread / MIN_MS} minutes: ${describeTicks(events)}`);
+  const maxLag = lagOf(events.slice(firstRun));
+  if (maxLag > 0) return fail(`after the run joined a tick arrived ${maxLag / MIN_MS} minute(s) behind a later one: ${describeTicks(events)}`);
   if (!(await probeTicks(schema))) return fail("the probe did not tick: the lock was left held");
-  pass(`Live.run consumed ${consumed} results, spread after joining ${maxSpread / MIN_MS} min, peer and probe ticked: ${describeTicks(events)}`);
+  pass(`Live.run consumed ${consumed} results, lag 0 after joining, peer and probe ticked: ${describeTicks(events)}`);
 });
 
 // ── Stopping a run mid-tick ──────────────────────────────────────────────────
@@ -742,7 +741,7 @@ const STOP_A = "STOPAUSDT";
 const STOP_B = "STOPBUSDT";
 const STOP_C = "STOPCUSDT";
 
-livetest("stop", "LIVE LOCKSTEP: a run disposed from inside its own getSignal and another stopped idle (Live.stop) report done, leave the lock and never block the peer", async ({ pass, fail }) => {
+test("LIVE LOCKSTEP: a run disposed from inside its own getSignal and another stopped idle (Live.stop) report done, leave the lock and never block the peer", async ({ pass, fail }) => {
   setConfig({ CC_ENABLE_LOCKSTEP: true }, true);
   let disposeA = null;
   let disposedAt = null;
@@ -832,7 +831,7 @@ const reticksOf = (events, symbol) => events.filter((e, i) => e.symbol === symbo
  * Runs both symbols with their opens (reserve at pendingAt) and closes (release at closeTimestamp) in one
  * journal. The journal itself is ordered by (timestamp, symbol, seq) whatever the arrival order; what the
  * lockstep bounds is the ARRIVAL order (`seq`): a row that arrives after rows of a later clock was written
- * by a symbol lagging behind its peer. Returns the rows and the largest such lag.
+ * by a symbol lagging behind its peer. Returns the rows and the largest such lag of the journal.
  */
 const runRetickCase = async (schema, symbols) => {
   const giveUps = captureGiveUps();
@@ -845,13 +844,13 @@ const runRetickCase = async (schema, symbols) => {
   } finally {
     giveUps.restore();
   }
-  let maxLag = 0;
+  let journalLag = 0;
   let worst = [];
   let latest = -Infinity;
   let latestRow = null;
   for (const row of result.arrival) {
-    if (latest - row.timestamp > maxLag) {
-      maxLag = latest - row.timestamp;
+    if (latest - row.timestamp > journalLag) {
+      journalLag = latest - row.timestamp;
       worst = [latestRow, row];
     }
     if (row.timestamp > latest) {
@@ -859,10 +858,10 @@ const runRetickCase = async (schema, symbols) => {
       latestRow = row;
     }
   }
-  return { ...result, maxLag, worst, giveUps: giveUps.warnings };
+  return { ...result, journalLag, worst, giveUps: giveUps.warnings };
 };
 
-livetest("turns", "LIVE LOCKSTEP: the re-ticked close minutes of one symbol keep the shared journal within one minute of the other in arrival order, the opens of one minute arrive in key order and the waits never give up; the control without lockstep falls a minute behind", async ({ pass, fail }) => {
+test("LIVE LOCKSTEP: the re-ticked close minutes of one symbol keep the shared journal within one minute of the other in arrival order, the opens of one minute arrive in key order and the waits never give up; the control without lockstep falls a minute behind", async ({ pass, fail }) => {
   setConfig({ CC_ENABLE_LOCKSTEP: true }, true);
   const symbols = [RETICK_A, RETICK_B];
   const on = await runRetickCase(buildRetickCase("turns-on", 5_000), symbols);
@@ -870,8 +869,8 @@ livetest("turns", "LIVE LOCKSTEP: the re-ticked close minutes of one symbol keep
   if (on.giveUps.length) return fail(`the waits gave up ${on.giveUps.length} time(s) on a re-ticking peer: ${JSON.stringify(on.giveUps)}`);
   const overdrafts = on.history.filter((r) => r.type === "reserve" && r.overdraft !== undefined);
   if (overdrafts.length) return fail(`overdraft under lockstep: ${describeRows(overdrafts)}`);
-  if (on.maxLag >= MIN_MS) return fail(`a row arrived ${on.maxLag / MIN_MS} minutes behind an earlier one (${describeRows(on.worst)}); arrival order: ${describeRows(on.arrival)}`);
-  if (on.maxSpread > MIN_MS) return fail(`the clocks drifted by ${on.maxSpread / MIN_MS} minutes: ${describeTicks(on.events)}`);
+  if (on.journalLag >= MIN_MS) return fail(`a row arrived ${on.journalLag / MIN_MS} minutes behind an earlier one (${describeRows(on.worst)}); arrival order: ${describeRows(on.arrival)}`);
+  if (on.maxLag > 0) return fail(`a tick arrived ${on.maxLag / MIN_MS} minute(s) behind a later one: ${describeTicks(on.events)}`);
   // the tie of the two opens on one minute is broken by the lockstep key (the symbol first): A's reserve
   // arrives before B's on every minute both open on
   const aOpens = on.arrival.filter((r) => r.type === "reserve" && r.symbol === RETICK_A);
@@ -883,6 +882,6 @@ livetest("turns", "LIVE LOCKSTEP: the re-ticked close minutes of one symbol keep
   // the control: with the lockstep off A runs ahead of the sleeping B and the journal falls out of step
   setConfig({ CC_ENABLE_LOCKSTEP: false }, true);
   const off = await runRetickCase(buildRetickCase("turns-off", SLOW_TICK_MS), symbols);
-  if (off.maxLag < MIN_MS) return fail(`the control did not bite: with the lockstep off the rows still arrived within a minute (max lag ${off.maxLag / MIN_MS} min); arrival order: ${describeRows(off.arrival)}`);
-  pass(`lockstep on: ${on.history.length} rows, ${reticksOf(on.events, RETICK_A)} re-tick(s) of A, max lag ${on.maxLag / MIN_MS} min, spread ${on.maxSpread / MIN_MS} min, ${ties.length} tie(s) all A before B, no give-up; off: max lag ${off.maxLag / MIN_MS} min`);
+  if (off.journalLag < MIN_MS) return fail(`the control did not bite: with the lockstep off the rows still arrived within a minute (max lag ${off.journalLag / MIN_MS} min); arrival order: ${describeRows(off.arrival)}`);
+  pass(`lockstep on: ${on.history.length} rows, ${reticksOf(on.events, RETICK_A)} re-tick(s) of A, journal lag ${on.journalLag / MIN_MS} min, tick lag 0, ${ties.length} tie(s) all A before B, no give-up; off: journal lag ${off.journalLag / MIN_MS} min`);
 });
