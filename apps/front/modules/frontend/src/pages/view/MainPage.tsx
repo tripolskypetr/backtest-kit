@@ -5,6 +5,8 @@ import { t } from "../../i18n";
 import { usePageCrumbs } from "../../app/crumbs";
 import { useIsMobile } from "../../app/useIsMobile";
 import { useAsync } from "../../hooks/useAsync";
+import { useMode } from "../../app/useMode";
+import { buildDatasetHeat, buildDatasetStatus } from "../../widgets/status/datasetStatus";
 import { useSymbolMap } from "../../hooks/useSymbolMap";
 import { AppLink } from "../../app/AppLink";
 import { CopyIcon, DownloadIcon, RefreshIcon } from "../../app/icons";
@@ -28,20 +30,29 @@ interface IMainData {
 
 const signed = (value: number | null) => formatPercent(value, 2, true);
 
+/** The engine reports drawdown as a positive magnitude; it reads as a loss */
+const drawdown = (value: number | null) => formatPercent(value == null ? null : -Math.abs(value), 2, true);
+
 const HEAT_REPORT_FILE = "heat-report.md";
 
 /** Home: portfolio KPIs and per-symbol table of `status_info`, section cards */
 export const MainPage = () => {
     usePageCrumbs(t("Home"), [t("Main")]);
     const isMobile = useIsMobile();
+    const mode = useMode();
 
     const { data, loading, error, reload } = useAsync<IMainData>(async () => {
         const [status, heat] = await Promise.all([
             ioc.statusViewService.getStatusInfo(),
             ioc.heatViewService.getStrategyHeatData(),
         ]);
-        return { status, heat };
-    });
+        if (status.backtest === (mode === "backtest")) {
+            return { status, heat };
+        }
+        // The engine runs in the other mode: the same metrics from this dataset's closed signals
+        const rows = mode === "live" ? await ioc.storageViewService.listSignalLive() : await ioc.storageViewService.listSignalBacktest();
+        return { status: buildDatasetStatus(rows, status.context, mode === "backtest"), heat: buildDatasetHeat(rows) };
+    }, [mode]);
     const { data: symbolMap } = useSymbolMap();
 
     const handleRefresh = async () => {
@@ -205,7 +216,7 @@ export const MainPage = () => {
                                         </span>
                                         <span style={{ display: "flex", flexDirection: "column", gap: 2 }}>
                                             <span className="dim">{t("Max DD")}</span>
-                                            <span className="mono tone-loss">{signed(row.maxDrawdown)}</span>
+                                            <span className="mono tone-loss">{drawdown(row.maxDrawdown)}</span>
                                         </span>
                                         <span style={{ display: "flex", flexDirection: "column", gap: 2 }}>
                                             <span className="dim">{t("Trades")}</span>
@@ -248,7 +259,7 @@ export const MainPage = () => {
                                                 <td className="mono">{formatPercent(row.winRate, 2, false)}</td>
                                                 <td className="mono">{formatFixed(row.profitFactor)}</td>
                                                 <td className="mono">{formatFixed(row.sharpeRatio)}</td>
-                                                <td className="mono tone-loss">{signed(row.maxDrawdown)}</td>
+                                                <td className="mono tone-loss">{drawdown(row.maxDrawdown)}</td>
                                                 <td className="mono">{row.totalTrades}</td>
                                             </tr>
                                         ))}

@@ -25,7 +25,7 @@ export const TradesPerDayChart = ({ items, compact = false }: ITradesPerDayChart
         const slot = (plotRight - box.left) / Math.max(items.length, 1);
         const barWidth = slot * 0.6;
         const x = (index: number) => box.left + index * slot + (slot - barWidth) / 2;
-        const labelEvery = Math.max(1, Math.ceil(34 / slot));
+        const labelEvery = Math.max(1, Math.ceil(56 / slot));
         return { y, slot, barWidth, x, labelEvery, grid: ticks(0, top, 4) };
     }, [items, box.left, box.top, plotRight, plotBottom]);
 

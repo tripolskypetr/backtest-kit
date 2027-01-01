@@ -246,8 +246,8 @@ export const SignalsView = ({ rows }: ISignalsViewProps) => {
                                         <th style={{ width: "10%" }}>{t("Take profit")}</th>
                                         <th style={{ width: "10%" }}>{t("Stop loss")}</th>
                                         <th style={{ width: "8%" }}>{t("Invested")}</th>
-                                        <th style={{ width: "14%" }}>{t("PNL")}</th>
-                                        <th style={{ width: "8%" }}>{t("Hold")}</th>
+                                        <th style={{ width: "9%" }}>{t("PNL")}</th>
+                                        <th style={{ width: "13%" }}>{t("Hold")}</th>
                                         <th style={{ width: "9%" }}>{t("Closed by")}</th>
                                         <th style={{ width: "5%" }} />
                                     </tr>
@@ -271,19 +271,19 @@ export const SignalsView = ({ rows }: ISignalsViewProps) => {
                                                 <td className="mono">{formatNumber(item.cost, 0)} $</td>
                                                 <td style={{ whiteSpace: "nowrap" }}>
                                                     {pnl ? (
-                                                        <>
+                                                        <span style={{ display: "flex", flexDirection: "column", gap: 2 }}>
                                                             <span className={`mono tone-${pnl.pnlPercentage < 0 ? "loss" : "profit"}`} style={{ fontWeight: 600 }}>
                                                                 {formatPercent(pnl.pnlPercentage)}
                                                             </span>
-                                                            <span className="mono" style={{ color: "var(--text-3)", fontSize: 11.5, marginLeft: 6 }}>
+                                                            <span className="mono" style={{ color: "var(--text-3)", fontSize: 11.5 }}>
                                                                 {formatMoney(pnl.pnlCost)}
                                                             </span>
-                                                        </>
+                                                        </span>
                                                     ) : (
                                                         <span className="mono dim">—</span>
                                                     )}
                                                 </td>
-                                                <td className="mono muted">{formatMinutes(getMinutesInPosition(item))}</td>
+                                                <td className="mono muted" style={{ whiteSpace: "nowrap" }}>{formatMinutes(getMinutesInPosition(item))}</td>
                                                 <td>
                                                     <Chip tone={closeReasonTone(reason)}>{reason ? humanizeReason(reason) : t(item.status)}</Chip>
                                                 </td>

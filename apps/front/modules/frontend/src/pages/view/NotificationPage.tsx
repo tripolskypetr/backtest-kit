@@ -1,64 +1,52 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import type { NotificationModel } from "backtest-kit";
 
 import ioc from "../../lib";
 import { t } from "../../i18n";
 import { usePageCrumbs } from "../../app/crumbs";
 import { useIsMobile } from "../../app/useIsMobile";
+import { useMode } from "../../app/useMode";
 import { RefreshIcon } from "../../app/icons";
 import { useAsync } from "../../hooks/useAsync";
+import { usePagedList } from "../../hooks/usePagedList";
 import { TabbedPageHead } from "../../widgets/common/TabbedPageHead";
 import { Spinner } from "../../widgets/common/Spinner";
 import { ErrorView } from "../../widgets/common/ErrorView";
 import { Empty } from "../../widgets/common/Empty";
+import { VirtualList } from "../../widgets/common/VirtualList";
 import { NotificationCard } from "../../widgets/notification/NotificationCard";
-import { NOTIFICATION_GROUPS, getNotificationGroup, type NotificationGroup } from "../../widgets/notification/notificationMeta";
+import { NOTIFICATION_GROUPS, getNotificationGroup, isOfDataset, type NotificationGroup } from "../../widgets/notification/notificationMeta";
 
-/** Cards rendered per scroll step */
-const PAGE = 20;
+/** Rows revealed per page */
+const PAGE = 50;
 
-/** Notifications: `notification_list` filtered by event type on the client, infinite scroll */
+/** Notifications of the header dataset: `notification_list`, type filter, offset pages in a windowed list */
 export const NotificationPage = () => {
     usePageCrumbs(t("Notifications"), [t("Main"), t("Notifications")]);
     const isMobile = useIsMobile();
+    const mode = useMode();
     const { data, loading, error, reload } = useAsync<NotificationModel[]>(() => ioc.notificationViewService.getList());
     const [group, setGroup] = useState<NotificationGroup>("all");
-    const [limit, setLimit] = useState(PAGE);
-    const sentinelRef = useRef<HTMLDivElement>(null);
+
+    const dataset = useMemo(() => (data || []).filter((item) => isOfDataset(item, mode)), [data, mode]);
 
     const counts = useMemo(() => {
         const result: Record<NotificationGroup, number> = { all: 0, opened: 0, closed: 0, scheduled: 0, partials: 0, risk: 0, other: 0 };
-        for (const item of data || []) {
+        for (const item of dataset) {
             result.all += 1;
             result[getNotificationGroup(item)] += 1;
         }
         return result;
-    }, [data]);
+    }, [dataset]);
 
-    const items = useMemo(
-        () => (data || []).filter((item) => group === "all" || getNotificationGroup(item) === group),
-        [data, group],
+    const filtered = useMemo(
+        () => dataset.filter((item) => group === "all" || getNotificationGroup(item) === group),
+        [dataset, group],
     );
 
-    useEffect(() => {
-        setLimit(PAGE);
-    }, [group, data]);
+    const { items, total, hasMore, more } = usePagedList(filtered, PAGE);
 
-    useEffect(() => {
-        const sentinel = sentinelRef.current;
-        if (!sentinel || limit >= items.length) {
-            return;
-        }
-        const observer = new IntersectionObserver((entries) => {
-            if (entries.some((entry) => entry.isIntersecting)) {
-                setLimit((value) => Math.min(items.length, value + PAGE));
-            }
-        });
-        observer.observe(sentinel);
-        return () => observer.disconnect();
-    }, [limit, items.length]);
-
-    const visible = items.slice(0, limit);
+    const handleRefresh = () => reload();
 
     const chipStyle = (active: boolean) =>
         active ? { background: "var(--raised)", borderColor: "var(--border-3)", color: "#fff" } : undefined;
@@ -70,14 +58,23 @@ export const NotificationPage = () => {
         </button>
     ));
 
+    const footer = total > 0 && (
+        <div style={{ display: "flex", justifyContent: "center", padding: "10px 0 4px" }}>
+            <span style={{ fontSize: 12.5, color: "var(--text-3)" }}>
+                {hasMore ? `${t("Scroll to load more")} · ` : ""}
+                {items.length} {t("of")} {total}
+            </span>
+        </div>
+    );
+
     return (
-        <div className="page">
+        <div className="page page-fixed">
             <TabbedPageHead
                 title={t("Notifications")}
                 subtitle={t("Every event of the signal lifecycle: opens, closes, schedules, partials, risk, dividends")}
                 tabs={null}
                 actions={
-                    <button className="btn p" type="button" onClick={() => void reload()} style={isMobile ? { flex: 1, justifyContent: "center" } : undefined}>
+                    <button className="btn p" type="button" onClick={() => void handleRefresh()} style={isMobile ? { flex: 1, justifyContent: "center" } : undefined}>
                         <RefreshIcon />
                         {t("Refresh")}
                     </button>
@@ -93,23 +90,18 @@ export const NotificationPage = () => {
             )}
             {loading && !data && <Spinner fill />}
             {error && <ErrorView error={error} onRetry={() => void reload()} />}
-            {data && (
-                <>
-                    <div style={{ display: "flex", flexDirection: "column", gap: isMobile ? 8 : 10 }}>
-                        {visible.map((item) => (
-                            <NotificationCard key={item.id} item={item} onClick={(entry) => ioc.modalService.pickNotification(entry.id)} />
-                        ))}
-                        {!items.length && <Empty>{t("No notifications")}</Empty>}
-                    </div>
-                    {items.length > 0 && (
-                        <div ref={sentinelRef} style={{ display: "flex", justifyContent: "center", padding: isMobile ? "4px 0" : "4px 0 8px" }}>
-                            <span style={{ fontSize: 12.5, color: "var(--text-3)" }}>
-                                {limit < items.length ? `${t("Scroll to load more")} · ` : ""}
-                                {visible.length} {t("of")} {items.length}
-                            </span>
-                        </div>
-                    )}
-                </>
+            {data && !filtered.length && <Empty>{t("No notifications")}</Empty>}
+            {data && filtered.length > 0 && (
+                <VirtualList
+                    items={items}
+                    itemKey={(item) => item.id}
+                    estimateSize={isMobile ? 150 : 96}
+                    gap={isMobile ? 8 : 10}
+                    hasMore={hasMore}
+                    onEndReached={more}
+                    footer={footer}
+                    renderItem={(item) => <NotificationCard item={item} onClick={(entry) => ioc.modalService.pickNotification(entry.id)} />}
+                />
             )}
         </div>
     );

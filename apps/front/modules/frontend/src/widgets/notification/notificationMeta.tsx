@@ -289,6 +289,10 @@ export const isSignalNotification = (item: NotificationModel) =>
     item.type.startsWith("order_continue.") ||
     item.type.startsWith("order_stop.");
 
+/** Events carry the dataset they belong to; events without the flag (errors, pauses) show in both */
+export const isOfDataset = (item: NotificationModel, mode: "backtest" | "live"): boolean =>
+    "backtest" in item && typeof item.backtest === "boolean" ? item.backtest === (mode === "backtest") : true;
+
 export const getNotificationTimestamp = (item: NotificationModel): number | null =>
     "timestamp" in item && typeof item.timestamp === "number" ? item.timestamp : null;
 

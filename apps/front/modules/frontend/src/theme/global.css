@@ -473,6 +473,32 @@ button {
     min-width: 0;
 }
 
+/* List pages: head and filters stay, `.page-scroll` (or a VirtualList) scrolls */
+.page.page-fixed {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.page-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+}
+
+/* Side-by-side columns that scroll on their own (runs + report, tree + preview, positions + detail) */
+.page-columns {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    gap: 16px;
+    align-items: stretch;
+}
+
+.page-columns > * {
+    min-height: 0;
+}
+
 .page-head {
     display: flex;
     align-items: flex-start;

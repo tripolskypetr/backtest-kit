@@ -113,19 +113,19 @@ export const DashboardPage = () => {
 
     const renderRates = () =>
         measures?.rates.map((rate) => {
-            const tp = rate.total ? Math.round((rate.takeProfit / rate.total) * 100) : 0;
-            const sl = rate.total ? Math.round((rate.stopLoss / rate.total) * 100) : 0;
+            const won = rate.total ? Math.round((rate.won / rate.total) * 100) : 0;
+            const lost = rate.total ? 100 - won : 0;
             return (
                 <div key={rate.symbol} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
                         <SymbolCell symbol={rate.symbol} meta={symbolMap?.[rate.symbol]} />
-                        <span className="mono" style={{ fontSize: 12, color: "var(--text-2)" }}>
-                            {rate.takeProfit} TP · {rate.stopLoss} SL · {rate.total} {t("total")}
+                        <span className="mono" style={{ fontSize: 12, color: "var(--text-2)", whiteSpace: "nowrap" }}>
+                            {rate.won} {t("won")} · {rate.lost} {t("lost")} · {rate.total} {t("total")}
                         </span>
                     </div>
                     <div style={{ display: "flex", height: 8, borderRadius: 4, overflow: "hidden", background: "var(--raised)" }}>
-                        <span style={{ width: `${tp}%`, background: "var(--profit)" }} />
-                        <span style={{ width: `${sl}%`, background: "var(--loss)" }} />
+                        <span style={{ width: `${won}%`, background: "var(--profit)" }} />
+                        <span style={{ width: `${lost}%`, background: "var(--loss)" }} />
                     </div>
                 </div>
             );
@@ -145,12 +145,12 @@ export const DashboardPage = () => {
                 <td className="mono">{formatNumber(item.cost, 0)} $</td>
                 <td style={{ whiteSpace: "nowrap" }}>
                     {pnl ? (
-                        <>
+                        <span style={{ display: "flex", flexDirection: "column", gap: 2 }}>
                             <span className={`mono tone-${pnl.pnlPercentage < 0 ? "loss" : "profit"}`} style={{ fontWeight: 600 }}>
                                 {formatPercent(pnl.pnlPercentage)}
                             </span>
-                            <span className="mono" style={{ color: "var(--text-3)", fontSize: 11.5, marginLeft: 6 }}>{formatMoney(pnl.pnlCost)}</span>
-                        </>
+                            <span className="mono" style={{ color: "var(--text-3)", fontSize: 11.5 }}>{formatMoney(pnl.pnlCost)}</span>
+                        </span>
                     ) : (
                         <Chip tone="warn">{t("opened")}</Chip>
                     )}
@@ -316,7 +316,7 @@ export const DashboardPage = () => {
                         </>
                     ) : (
                         <>
-                            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(300px, 100%), 1fr))", gap: 12, alignItems: "stretch" }}>
+                            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(300px, 100%), 1fr))", gap: 12, alignItems: "start" }}>
                                 <div className="card" style={{ padding: "16px 18px", display: "flex", flexDirection: "column", gap: 12 }}>
                                     <span style={{ fontSize: 14, fontWeight: 600 }}>{t("Trade performance")}</span>
                                     <div style={{ display: "flex", alignItems: "center", gap: 20, flexWrap: "wrap" }}>
@@ -343,10 +343,10 @@ export const DashboardPage = () => {
                                     <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
                                         <span style={{ fontSize: 14, fontWeight: 600 }}>{t("Success rate by symbol")}</span>
                                         <span style={{ flex: 1 }} />
-                                        <Legend color="var(--profit)" label={t("Take profit")} />
-                                        <Legend color="var(--loss)" label={t("Stop loss")} />
+                                        <Legend color="var(--profit)" label={t("Won")} />
+                                        <Legend color="var(--loss)" label={t("Lost")} />
                                     </div>
-                                    {renderRates()}
+                                    <div style={{ display: "flex", flexDirection: "column", gap: 18, maxHeight: 400, overflowY: "auto", paddingRight: 4 }}>{renderRates()}</div>
                                 </div>
                             </div>
                             {renderSignalsDesktop()}

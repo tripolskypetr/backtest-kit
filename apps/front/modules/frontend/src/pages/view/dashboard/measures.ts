@@ -41,17 +41,27 @@ export const getDailyTrades = (closed: ClosedSignal[]): IDailyTrades[] => {
 
 export interface ISymbolSuccessRate {
     symbol: string;
+    /** Closed with a positive realized PNL */
+    won: number;
+    /** Closed at zero or a loss */
+    lost: number;
+    /** Closes by the take-profit / stop-loss levels (a strategy may close by other reasons) */
     takeProfit: number;
     stopLoss: number;
     total: number;
 }
 
-/** Take profit / stop loss closes per symbol (by close reason) */
+/** Won / lost closes per symbol by realized PNL, plus the take-profit / stop-loss close counts */
 export const getSuccessRates = (closed: ClosedSignal[]): ISymbolSuccessRate[] => {
     const map = new Map<string, ISymbolSuccessRate>();
     for (const row of closed) {
-        const entry = map.get(row.symbol) || { symbol: row.symbol, takeProfit: 0, stopLoss: 0, total: 0 };
+        const entry = map.get(row.symbol) || { symbol: row.symbol, won: 0, lost: 0, takeProfit: 0, stopLoss: 0, total: 0 };
         entry.total += 1;
+        if (row.pnl.pnlPercentage > 0) {
+            entry.won += 1;
+        } else {
+            entry.lost += 1;
+        }
         if (row.closeReason === "take_profit") {
             entry.takeProfit += 1;
         }

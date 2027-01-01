@@ -1,5 +1,7 @@
 .shell {
-    min-height: 100vh;
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
     display: flex;
     background: var(--bg);
     color: var(--text);
@@ -41,6 +43,7 @@
 .shell-content {
     flex: 1 1 560px;
     min-width: 0;
+    min-height: 0;
     display: flex;
     flex-direction: column;
 }
@@ -54,14 +57,16 @@
     flex-wrap: wrap;
     gap: 12px;
     padding: 10px 24px;
-    position: sticky;
-    top: 0;
+    flex: 0 0 auto;
     z-index: 20;
 }
 
+/* The page area is the scroller; list pages (`.page-fixed`) scroll inside their own region instead */
 .shell-main {
     flex: 1;
     min-width: 0;
+    min-height: 0;
+    overflow-y: auto;
     display: flex;
     flex-direction: column;
 }
@@ -69,7 +74,9 @@
 /* Mobile */
 
 .shell-mobile {
-    min-height: 100vh;
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
     display: flex;
     flex-direction: column;
     background: var(--bg);
@@ -77,8 +84,7 @@
 }
 
 .appbar {
-    position: sticky;
-    top: 0;
+    flex: 0 0 auto;
     z-index: 20;
     background: var(--panel-2);
     border-bottom: 1px solid var(--border-nav);

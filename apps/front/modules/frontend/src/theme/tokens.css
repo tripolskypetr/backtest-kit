@@ -27,8 +27,8 @@
     --warn-bg: #3a2a12;
     --overlay: rgba(6, 9, 15, 0.72);
 
-    --font: Inter, system-ui, sans-serif;
-    --mono: "JetBrains Mono", ui-monospace, monospace;
+    --font: "Intel One Mono", ui-monospace, monospace;
+    --mono: "Intel One Mono", ui-monospace, monospace;
 
     --radius-card: 12px;
     --radius-btn: 8px;

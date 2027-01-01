@@ -61,7 +61,7 @@ export const CandleChart = ({ candles, levels = [], markers = [], focus = null, 
             layout: {
                 backgroundColor: COLORS.bg,
                 textColor: COLORS.text,
-                fontFamily: '"JetBrains Mono", ui-monospace, monospace',
+                fontFamily: '"Intel One Mono", ui-monospace, monospace',
                 fontSize: 11,
             },
             grid: {

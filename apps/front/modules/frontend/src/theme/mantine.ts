@@ -15,8 +15,8 @@ const accent: MantineColorsTuple = [
 
 /** Mantine only styles the fields/forms and overlays; everything else is the token CSS */
 export const mantineTheme = createTheme({
-    fontFamily: "Inter, system-ui, sans-serif",
-    fontFamilyMonospace: '"JetBrains Mono", ui-monospace, monospace',
+    fontFamily: '"Intel One Mono", ui-monospace, monospace',
+    fontFamilyMonospace: '"Intel One Mono", ui-monospace, monospace',
     primaryColor: "accent",
     primaryShade: 5,
     colors: {
@@ -38,7 +38,7 @@ export const mantineTheme = createTheme({
         xl: "18px",
     },
     headings: {
-        fontFamily: "Inter, system-ui, sans-serif",
+        fontFamily: '"Intel One Mono", ui-monospace, monospace',
         fontWeight: "700",
     },
     components: {
