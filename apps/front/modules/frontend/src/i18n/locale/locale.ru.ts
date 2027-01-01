@@ -1240,4 +1240,7 @@ export const LOCALE: Record<string, string> = {
   "Accrual / partial": "Начисление / частичное",
   "Accruals": "Начисления",
   "Market price": "Рыночная цена",
+  // Added for the ui2 frontend
+  "Cancel note": "Заметка отмены",
+  "Close note": "Заметка закрытия",
 };

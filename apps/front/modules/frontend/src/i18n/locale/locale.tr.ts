@@ -1240,4 +1240,7 @@ export const LOCALE: Record<string, string> = {
   "Accrual / partial": "Tahakkuk / kısmi",
   "Accruals": "Tahakkuklar",
   "Market price": "Piyasa fiyatı",
+  // Added for the ui2 frontend
+  "Cancel note": "İptal notu",
+  "Close note": "Kapanış notu",
 };

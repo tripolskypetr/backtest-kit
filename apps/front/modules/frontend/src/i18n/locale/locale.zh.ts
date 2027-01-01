@@ -1240,4 +1240,7 @@ export const LOCALE: Record<string, string> = {
   "Accrual / partial": "计提 / 部分",
   "Accruals": "计提",
   "Market price": "市场价格",
+  // Added for the ui2 frontend
+  "Cancel note": "取消备注",
+  "Close note": "平仓备注",
 };

@@ -28,6 +28,12 @@ const minutesInPosition = (row: Row): number | null => {
     return Math.max(0, Math.round((till - since) / 60_000));
 };
 
+/** `closeNote` / `cancelNote` live on the row but not on every member of the status union */
+const noteOf = (row: Row, key: "closeNote" | "cancelNote"): string | undefined => {
+    const value = (row as Partial<Record<typeof key, unknown>>)[key];
+    return typeof value === "string" && value ? value : undefined;
+};
+
 /** `+1.20% at 45 181,99 $` of a peak / drawdown record */
 const extremum = (pnl: Row["peakProfit"] | undefined): string =>
     pnl?.priceClose ? `${formatPercent(pnl.pnlPercentage)} ${t("at")} ${formatPrice(pnl.priceClose)}` : "—";
@@ -48,7 +54,6 @@ export const signal_fields: FieldDescriptor<Row>[] = [
             { type: "text", name: "scheduled", title: t("Scheduled"), compute: (row) => (row.scheduledAt ? t("yes") : t("no")) },
             { type: "text", name: "id", title: t("Signal ID"), copy: true },
             { type: "text", name: "priority", title: t("Priority"), compute: (row) => (row.priority != null ? String(row.priority) : "—") },
-            { type: "text", name: "note", title: t("Note"), compute: (row) => row.note || "—", span: 2 },
         ],
     },
     {
@@ -92,6 +97,10 @@ export const signal_fields: FieldDescriptor<Row>[] = [
             { type: "text", name: "maxDrawdown", title: t("Max drawdown"), compute: (row) => extremum(row.maxDrawdown), isVisible: (row) => !!row.maxDrawdown?.priceClose },
         ],
     },
+    // Strategy notes are markdown: the one written at the entry, then the one of the close or the cancel
+    { type: "group", title: t("Note"), isVisible: (row) => !!row.note, fields: [{ type: "markdown", compute: (row) => row.note }] },
+    { type: "group", title: t("Close note"), isVisible: (row) => !!noteOf(row, "closeNote"), fields: [{ type: "markdown", compute: (row) => noteOf(row, "closeNote") }] },
+    { type: "group", title: t("Cancel note"), isVisible: (row) => !!noteOf(row, "cancelNote"), fields: [{ type: "markdown", compute: (row) => noteOf(row, "cancelNote") }] },
     { type: "history" },
 ];
 

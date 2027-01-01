@@ -1240,4 +1240,7 @@ export const LOCALE: Record<string, string> = {
   "Accrual / partial": "उपार्जन / आंशिक",
   "Accruals": "उपार्जन",
   "Market price": "बाज़ार मूल्य",
+  // Added for the ui2 frontend
+  "Cancel note": "रद्दीकरण नोट",
+  "Close note": "क्लोज़ नोट",
 };

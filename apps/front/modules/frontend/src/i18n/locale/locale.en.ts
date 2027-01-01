@@ -1239,4 +1239,7 @@ export const LOCALE: Record<string, string> = {
   "vs entry": "vs entry",
   "won": "won",
   "yes": "yes",
+  // Added for the ui2 frontend
+  "Cancel note": "Cancel note",
+  "Close note": "Close note",
 };

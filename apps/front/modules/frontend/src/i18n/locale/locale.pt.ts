@@ -1240,4 +1240,7 @@ export const LOCALE: Record<string, string> = {
   "Accrual / partial": "Provisão / parcial",
   "Accruals": "Provisões",
   "Market price": "Preço de mercado",
+  // Added for the ui2 frontend
+  "Cancel note": "Nota de cancelamento",
+  "Close note": "Nota de fechamento",
 };
