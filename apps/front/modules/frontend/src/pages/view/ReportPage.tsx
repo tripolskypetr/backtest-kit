@@ -143,7 +143,7 @@ export const ReportPage = () => {
         <>
             {bundleLoading && !bundle && <Spinner fill />}
             {bundleError && <div style={{ padding: 16 }}><ErrorView error={bundleError} onRetry={() => void reloadBundle()} /></div>}
-            {bundle && <ReportContent bundle={bundle} kind={currentKind} fileName={reportFileName(currentKind, context, "pdf")} compact={isMobile} />}
+            {bundle && <ReportContent bundle={bundle} kind={currentKind} fileName={reportFileName(currentKind, context, "pdf")} compact={isMobile} plain />}
         </>
     );
 
