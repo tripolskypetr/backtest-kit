@@ -21,7 +21,6 @@ import { CandleChart } from "../../widgets/chart/CandleChart";
 import { downloadBlob } from "../../utils/download";
 import { formatMinutes } from "../../utils/formatMinutes";
 import { formatNumber } from "../../utils/format";
-import { ChartInfoDialog } from "./chart/ChartInfoDialog";
 
 type Interval = Extract<CandleInterval, "1m" | "5m" | "15m" | "1h" | "4h" | "1d">;
 
@@ -48,7 +47,6 @@ export const PriceChartPage = () => {
     const params = useParams();
     const isMobile = useIsMobile();
     const interval: Interval = isInterval(params.interval) ? params.interval : DEFAULT_INTERVAL;
-    const [infoOpen, setInfoOpen] = useState(false);
     const chartRef = useRef<IChartApi | null>(null);
 
     const { data: symbols } = useAsync<string[]>(() => ioc.symbolGlobalService.getSymbolList());
@@ -210,7 +208,7 @@ export const PriceChartPage = () => {
         <button
             type="button"
             className="card"
-            onClick={() => setInfoOpen(true)}
+            onClick={() => ioc.modalService.pickSignal(signal.id)}
             style={isMobile
                 ? { padding: "12px 14px", display: "flex", flexDirection: "column", gap: 8, color: "var(--text)", textAlign: "left", cursor: "pointer", fontFamily: "inherit", width: "100%" }
                 : { flex: "0 1 300px", minWidth: 260, padding: 16, display: "flex", flexDirection: "column", gap: 12, color: "var(--text)", textAlign: "left", cursor: "pointer", fontFamily: "inherit" }}
@@ -295,7 +293,6 @@ export const PriceChartPage = () => {
                     </div>
                 </>
             )}
-            {infoOpen && signal && <ChartInfoDialog signal={signal} onClose={() => setInfoOpen(false)} />}
         </div>
     );
 };
