@@ -78,6 +78,9 @@ router.get("/*", (req, res) => {
     public: CC_ENABLE_MOCK
       ? CC_WWWROOT_PATH || "./build/modules/frontend/build"
       : CC_WWWROOT_PATH || getPublicPath(),
+    // The frontend routes in the address bar (/price_chart/BTCUSDT/15m): a path
+    // that is not a file on disk falls back to the app shell, files keep winning
+    rewrites: [{ source: "**", destination: "/index.html" }],
   });
 });
 
