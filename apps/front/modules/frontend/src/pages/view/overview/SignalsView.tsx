@@ -185,7 +185,7 @@ export const SignalsView = ({ rows }: ISignalsViewProps) => {
                                     <button
                                         key={item.id}
                                         type="button"
-                                        className="card"
+                                        className={`card${item.status === "opened" ? " row-open" : ""}`}
                                         onClick={() => ioc.modalService.pickSignal(item.id)}
                                         style={{ display: "flex", flexDirection: "column", gap: 10, padding: "12px 14px", color: "var(--text)", textAlign: "left", cursor: "pointer", fontFamily: "inherit", width: "100%" }}
                                     >
@@ -269,7 +269,7 @@ export const SignalsView = ({ rows }: ISignalsViewProps) => {
                                         <th style={{ width: "8%" }}>{t("Invested")}</th>
                                         <th style={{ width: "9%" }}>{t("PNL")}</th>
                                         <th style={{ width: "13%" }}>{t("Hold")}</th>
-                                        <th style={{ width: "9%" }}>{t("Closed by")}</th>
+                                        <th style={{ width: "9%" }}>{t("Status")}</th>
                                         <th style={{ width: "5%" }} />
                                     </tr>
                                 </thead>
@@ -278,7 +278,7 @@ export const SignalsView = ({ rows }: ISignalsViewProps) => {
                                         const pnl = getPnl(item);
                                         const reason = getCloseReason(item);
                                         return (
-                                            <tr key={item.id} className="clickable" onClick={() => ioc.modalService.pickSignal(item.id)}>
+                                            <tr key={item.id} className={`clickable${item.status === "opened" ? " row-open" : ""}`} onClick={() => ioc.modalService.pickSignal(item.id)}>
                                                 <td className="mono dim">#{group.items.length - from - index}</td>
                                                 <td className="mono" style={{ whiteSpace: "nowrap" }}>
                                                     {dayjs(item.pendingAt || item.scheduledAt).format("DD.MM.YYYY HH:mm")}

@@ -272,22 +272,38 @@ button {
     background: var(--panel-3);
 }
 
+/* Open (still pending) positions: the amber tint of the original UI's pending rows */
+.t tbody tr.row-open td,
+.row-open {
+    background: rgba(255, 196, 0, 0.14);
+}
+
+.t tbody tr.row-open:hover td,
+.row-open:hover {
+    background: rgba(255, 196, 0, 0.22);
+}
+
+.card.row-open {
+    border-color: rgba(255, 196, 0, 0.4);
+}
+
 .t tbody tr.clickable {
     cursor: pointer;
 }
 
-/* Block-level link rows (Dashboard success rates): plain text, highlighted on hover */
+/* Block-level link rows (Dashboard success rates): plain text, highlighted on hover.
+   The highlight grows outward with a shadow, so the row never gets wider than its scroller */
 .link-row {
     color: inherit;
     text-decoration: none;
     border-radius: 8px;
-    margin: 0 -6px;
-    padding: 4px 6px;
+    padding: 4px 0;
 }
 
 .link-row:hover,
 .link-row:focus-visible {
     background: var(--raised);
+    box-shadow: 0 0 0 6px var(--raised);
 }
 
 /* Symbol cell that links out of a row which has its own click (Dashboard › Signals) */

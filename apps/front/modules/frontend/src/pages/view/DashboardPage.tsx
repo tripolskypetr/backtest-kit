@@ -137,7 +137,7 @@ export const DashboardPage = () => {
     const renderSignalRow = (item: IStorageSignalRow) => {
         const pnl = getPnl(item);
         return (
-            <tr key={item.id} className="clickable" onClick={() => ioc.modalService.pickSignal(item.id)}>
+            <tr key={item.id} className={`clickable${item.status === "opened" ? " row-open" : ""}`} onClick={() => ioc.modalService.pickSignal(item.id)}>
                 <td>
                     <SymbolCell symbol={item.symbol} meta={symbolMap?.[item.symbol]} to={signalsOf(item.symbol)} />
                 </td>
@@ -244,6 +244,7 @@ export const DashboardPage = () => {
                             key={item.id}
                             role="button"
                             tabIndex={0}
+                            className={item.status === "opened" ? "row-open" : undefined}
                             onClick={() => ioc.modalService.pickSignal(item.id)}
                             onKeyDown={(event) => event.key === "Enter" && ioc.modalService.pickSignal(item.id)}
                             style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", minHeight: 56, color: "var(--text)", borderBottom: "1px solid var(--border-row)", cursor: "pointer", textAlign: "left", width: "100%", boxSizing: "border-box" }}
