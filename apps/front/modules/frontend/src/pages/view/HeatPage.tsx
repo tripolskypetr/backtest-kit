@@ -21,6 +21,9 @@ import { ErrorView } from "../../widgets/common/ErrorView";
 import { Empty } from "../../widgets/common/Empty";
 import { Chip, type ChipTone } from "../../widgets/common/Chip";
 import { SymbolCell } from "../../widgets/common/SymbolCell";
+
+/** Portfolio Overview › Signals filtered to one symbol */
+const signalsOf = (symbol: string) => `/overview/signals?symbol=${encodeURIComponent(symbol)}`;
 import { BalanceChart } from "../../widgets/chart/BalanceChart";
 import { downloadJson, downloadText } from "../../utils/download";
 import { downloadMarkdown } from "../../utils/downloadMarkdown";
@@ -167,7 +170,7 @@ export const HeatPage = () => {
                     <span style={{ fontSize: 14, fontWeight: 600 }}>{t("Metrics by symbol")}</span>
                     {!rows.length && <Empty>{t("No symbols")}</Empty>}
                     {rows.map((row) => (
-                        <div key={row.symbol} className="card" style={{ padding: "12px 14px", display: "flex", flexDirection: "column", gap: 10 }}>
+                        <AppLink key={row.symbol} to={signalsOf(row.symbol)} className="card" style={{ padding: "12px 14px", display: "flex", flexDirection: "column", gap: 10, color: "inherit", textDecoration: "none" }}>
                             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                                 <SymbolCell symbol={row.symbol} meta={symbolMap?.[row.symbol]} />
                                 <span style={{ flex: 1 }} />
@@ -183,7 +186,7 @@ export const HeatPage = () => {
                                     </span>
                                 ))}
                             </div>
-                        </div>
+                        </AppLink>
                     ))}
                 </>
             );
@@ -212,7 +215,13 @@ export const HeatPage = () => {
                                 </thead>
                                 <tbody>
                                     {rows.map((row) => (
-                                        <tr key={row.symbol}>
+                                        <tr
+                                            key={row.symbol}
+                                            className="clickable"
+                                            tabIndex={0}
+                                            onClick={() => ioc.routerService.push(signalsOf(row.symbol))}
+                                            onKeyDown={(event) => event.key === "Enter" && ioc.routerService.push(signalsOf(row.symbol))}
+                                        >
                                             <td><SymbolCell symbol={row.symbol} meta={symbolMap?.[row.symbol]} /></td>
                                             {HEAT_METRICS.map((metric) => (
                                                 <td key={metric.key} className="mono" style={{ background: rankBackground(rows, row, metric.key) }}>{metricValue(row, metric.key, metric.format)}</td>

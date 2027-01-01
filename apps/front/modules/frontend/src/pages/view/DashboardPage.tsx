@@ -116,7 +116,7 @@ export const DashboardPage = () => {
             const won = rate.total ? Math.round((rate.won / rate.total) * 100) : 0;
             const lost = rate.total ? 100 - won : 0;
             return (
-                <div key={rate.symbol} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                <AppLink key={rate.symbol} to={`/overview/signals?symbol=${encodeURIComponent(rate.symbol)}`} className="link-row" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
                         <SymbolCell symbol={rate.symbol} meta={symbolMap?.[rate.symbol]} />
                         <span className="mono" style={{ fontSize: 12, color: "var(--text-2)", whiteSpace: "nowrap" }}>
@@ -127,7 +127,7 @@ export const DashboardPage = () => {
                         <span style={{ width: `${won}%`, background: "var(--profit)" }} />
                         <span style={{ width: `${lost}%`, background: "var(--loss)" }} />
                     </div>
-                </div>
+                </AppLink>
             );
         });
 

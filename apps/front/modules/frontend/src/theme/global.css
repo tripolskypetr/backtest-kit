@@ -276,6 +276,20 @@ button {
     cursor: pointer;
 }
 
+/* Block-level link rows (Dashboard success rates): plain text, highlighted on hover */
+.link-row {
+    color: inherit;
+    text-decoration: none;
+    border-radius: 8px;
+    margin: 0 -6px;
+    padding: 4px 6px;
+}
+
+.link-row:hover,
+.link-row:focus-visible {
+    background: var(--raised);
+}
+
 /* Navigation */
 
 .nav {
