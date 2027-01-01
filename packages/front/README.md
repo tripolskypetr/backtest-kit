@@ -2,8 +2,6 @@
 
 # 📊 @backtest-kit/ui
 
-> The web cockpit for [backtest-kit](https://www.npmjs.com/package/backtest-kit). A self-hosted dashboard that turns a running backtest or live session into screens you can read: portfolio cards, KPI boards, candlestick charts with signal overlays, a notification feed, a strategy heatmap, markdown reports, a dump-file explorer, a live manual-control panel, and an in-browser Pine Script editor.
-
 > **Classic edition.** This package keeps the vanilla Windows XP design for traders who prefer the classic MetaTrader look. The redesigned dashboard is published as [`@backtest-kit/ui2`](https://www.npmjs.com/package/@backtest-kit/ui2) with the same backend and API.
 
 ![screenshot](https://raw.githubusercontent.com/tripolskypetr/backtest-kit/HEAD/assets/screenshots/screenshot16.png)
