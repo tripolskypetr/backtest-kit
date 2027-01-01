@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { ICandleData } from "backtest-kit";
 
 import { t } from "../i18n";
@@ -17,7 +17,7 @@ const INTERVAL_NAMES: Record<string, string> = {
 };
 
 /** Candles kept on the 330px mobile chart per timeframe */
-const MOBILE_LIMIT: Record<string, number> = { "1m": 40, "15m": 36, "1h": 24, "1d": 5 };
+export const MOBILE_LIMIT: Record<string, number> = { "1m": 40, "15m": 36, "1h": 24, "1d": 5 };
 
 /** Why a loaded chart is empty: the window is too long for the timeframe, or the exchange had nothing */
 export const describeMissingCandles = (interval: string, focus: ICandleFocus | null): string => {
@@ -44,7 +44,10 @@ interface ICandlePanelProps {
 export const CandlePanel = ({ symbol, interval, candles, error = null, onRetry, levels, markers, focus = null }: ICandlePanelProps) => {
     const isMobile = useIsMobile();
     const [visible, setVisible] = useState<number | null>(null);
-    const shown = candles ? (isMobile ? focusCandles(candles, focus, MOBILE_LIMIT[interval] || 40) : candles) : [];
+    const shown = useMemo(
+        () => (candles ? (isMobile ? focusCandles(candles, focus, MOBILE_LIMIT[interval] || 40) : candles) : []),
+        [candles, isMobile, focus, interval],
+    );
     const legend = (
         <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
             {[["var(--profit)", "TP"], ["var(--accent)", t("Entry")], ["var(--loss)", "SL"]].map(([color, label]) => (

@@ -24,14 +24,15 @@ import { CandleChart, type ICandleMarker } from "../widgets/chart/CandleChart";
 import { copyToClipboard } from "../utils/copyToClipboard";
 import { downloadJson } from "../utils/download";
 import { formatMinutes } from "../utils/formatMinutes";
-import { formatMoney, formatNumber } from "../utils/format";
+import { formatMoney, formatNumber, formatPercent } from "../utils/format";
 import { humanizeReason } from "../pages/view/overview/signalRow";
 import { getMinutesInPosition } from "../pages/view/overview/signalRow";
 import signal_fields from "../fields/signal_fields";
 import { ModalFrame } from "./ModalFrame";
 import { ModalMenu } from "./ModalMenu";
-import { CandlePanel, describeMissingCandles } from "./CandlePanel";
-import { focusCandles, type ICandleFocus } from "../widgets/chart/focus";
+import { CandlePanel, describeMissingCandles, MOBILE_LIMIT } from "./CandlePanel";
+import { exceedsCandleLimit, focusCandles, type ICandleFocus } from "../widgets/chart/focus";
+import { Segments } from "../widgets/common/Segments";
 
 interface ISignalDetailsModalProps {
     signalId: string;
@@ -50,20 +51,24 @@ interface IBundle {
     notifications: NotificationModel[];
 }
 
-/** Timeframe a tab draws: the status tab carries the 1m chart */
-const tabTimeframe = (tab: Tab): Timeframe | null => {
+/** Timeframe a tab draws: the status tab carries the chart of the timeframe picked on its card */
+const tabTimeframe = (tab: Tab, statusTimeframe: Timeframe): Timeframe | null => {
     if (tab === "status") {
-        return "1m";
+        return statusTimeframe;
     }
     return tab.startsWith("tf") ? (tab.slice(2) as Timeframe) : null;
 };
 
-/** Signal details: `storage_one` + `notification_filter` when it opens; `candles_signal` of a timeframe the first time its tab (or the status tab for 1m) is shown */
+/** Smallest timeframe the backend serves for the signal window (1m is refused past 5 000 candles) */
+const defaultTimeframe = (focus: ICandleFocus | null): Timeframe => TIMEFRAMES.find((interval) => !exceedsCandleLimit(focus, interval)) || "1d";
+
+/** Signal details: `storage_one` + `notification_filter` when it opens; `candles_signal` of a timeframe the first time its tab (or the status card) shows it */
 export const SignalDetailsModal = ({ signalId, onBack, onClose }: ISignalDetailsModalProps) => {
     const isMobile = useIsMobile();
     const [tab, setTab] = useState<Tab>("status");
     const [search, setSearch] = useState("");
     const [searchOpen, setSearchOpen] = useState(false);
+    const [statusPick, setStatusPick] = useState<Timeframe | null>(null);
 
     const { data, loading, error, reload } = useAsync<IBundle | null>(async () => {
         const [row, notifications] = await Promise.all([
@@ -77,13 +82,6 @@ export const SignalDetailsModal = ({ signalId, onBack, onClose }: ISignalDetails
     }, [signalId]);
 
     const candles = useLazyMap<Timeframe, ICandleData[]>((interval) => Promise.resolve(ioc.exchangeViewService.getSignalCandles(signalId, interval)));
-    const timeframe = tabTimeframe(tab);
-
-    useEffect(() => {
-        if (timeframe && data?.row) {
-            candles.load(timeframe);
-        }
-    }, [timeframe, data, candles]);
 
     const row = data?.row || null;
     const view = useMemo(() => (row ? positionViewOfRow(row) : null), [row]);
@@ -103,16 +101,34 @@ export const SignalDetailsModal = ({ signalId, onBack, onClose }: ISignalDetails
         [row],
     );
 
+    const statusTimeframe = statusPick || defaultTimeframe(focus);
+    const timeframe = tabTimeframe(tab, statusTimeframe);
+
+    useEffect(() => {
+        if (timeframe && data?.row) {
+            candles.load(timeframe);
+        }
+    }, [timeframe, data, candles]);
+
     const markers = useMemo<ICandleMarker[]>(() => {
-        if (!view) {
+        if (!view || !row) {
             return [];
         }
         return [
-            ...view.entries.map((entry, index) => ({ timestamp: entry.timestamp, position: "belowBar" as const, shape: "circle" as const, color: "#F5A524", text: `${t("DCA")} ${index + 1}` })),
+            // Where the position was closed, coloured by the realised result
+            ...(row.status === "closed" ? [{ timestamp: row.closeTimestamp, position: "aboveBar" as const, shape: "circle" as const, color: row.pnl.pnlPercentage >= 0 ? "#3DDC97" : "#FF7B7B", text: `${t("Exit")} ${formatPercent(row.pnl.pnlPercentage)}` }] : []),
+            // entries[0] is the entry itself; every later one is an averaging rung
+            ...view.entries.map((entry, index) => ({ timestamp: entry.timestamp, position: "belowBar" as const, shape: "circle" as const, color: index === 0 ? "#7C8CFF" : "#F5A524", text: index === 0 ? t("Entry") : `${t("DCA")} ${index}` })),
             ...view.partials.map((partial) => ({ timestamp: partial.timestamp, position: partial.type === "profit" ? ("aboveBar" as const) : ("belowBar" as const), shape: "square" as const, color: partial.type === "profit" ? "#3DDC97" : "#FF7B7B", text: `${partial.type === "profit" ? t("PP") : t("PL")} ${partial.percent}%` })),
             ...view.accruals.map((accrual) => ({ timestamp: accrual.timestamp, position: "aboveBar" as const, shape: "circle" as const, color: "#3DDC97", text: `${t("Dividend")} ${accrual.type === "cash" ? `${accrual.amount}$` : accrual.amount}` })),
         ];
-    }, [view]);
+    }, [view, row]);
+
+    const statusEntry = candles.get(statusTimeframe);
+    const statusCandles = useMemo(
+        () => (statusEntry?.data ? (isMobile ? focusCandles(statusEntry.data, focus, MOBILE_LIMIT[statusTimeframe] || 40) : statusEntry.data) : []),
+        [statusEntry?.data, isMobile, focus, statusTimeframe],
+    );
 
     const markdown = () => (row ? ioc.markdownHelperService.buildMarkdownFromFields(signal_fields, row) : "");
 
@@ -154,18 +170,18 @@ export const SignalDetailsModal = ({ signalId, onBack, onClose }: ISignalDetails
             return null;
         }
         const minutes = getMinutesInPosition(row);
-        const entry = candles.get("1m");
+        const entry = candles.get(statusTimeframe);
         const renderChart = () => {
             if (entry?.error) {
-                return <ErrorView error={entry.error} onRetry={() => candles.load("1m", true)} />;
+                return <ErrorView error={entry.error} onRetry={() => candles.load(statusTimeframe, true)} />;
             }
             if (!entry?.data) {
                 return <Spinner fill />;
             }
             if (!entry.data.length) {
-                return <Empty>{describeMissingCandles("1m", focus)}</Empty>;
+                return <Empty>{describeMissingCandles(statusTimeframe, focus)}</Empty>;
             }
-            return <CandleChart candles={isMobile ? focusCandles(entry.data, focus, 40) : entry.data} levels={levels} markers={markers} focus={focus} height={isMobile ? 220 : 260} />;
+            return <CandleChart candles={statusCandles} levels={levels} markers={markers} focus={focus} height={isMobile ? 220 : 260} />;
         };
         const chart = (
             <div className="card" style={{ padding: isMobile ? "12px 14px" : "14px 16px", display: "flex", flexDirection: "column", gap: 10 }}>
@@ -175,7 +191,7 @@ export const SignalDetailsModal = ({ signalId, onBack, onClose }: ISignalDetails
                     <Chip>{t(row.status)}</Chip>
                     <span className="mono" style={{ fontSize: 12, color: "var(--text-2)" }}>{formatMinutes(minutes)}</span>
                     <span style={{ flex: 1 }} />
-                    <span className="mono" style={{ fontSize: 12, color: "var(--text-3)" }}>{t("timeframe")} 1m</span>
+                    <Segments compact ariaLabel={t("Timeframe")} value={statusTimeframe} onChange={setStatusPick} items={TIMEFRAMES.map((interval) => ({ key: interval, label: interval }))} />
                 </div>
                 <div style={{ minHeight: isMobile ? 220 : 260, display: "flex", flexDirection: "column" }}>{renderChart()}</div>
             </div>
