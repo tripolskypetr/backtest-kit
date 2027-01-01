@@ -20,6 +20,7 @@
     "@backtest-kit/pinets": "24.5.0",
     "@backtest-kit/signals": "24.5.0",
     "@backtest-kit/ui": "24.5.0",
+    "@backtest-kit/ui2": "^24.5.0",
     "@tavily/core": "0.7.2",
     "@tensorflow/tfjs": "4.22.0",
     "@tensorflow/tfjs-backend-wasm": "4.22.0",
