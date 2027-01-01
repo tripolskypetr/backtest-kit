@@ -9,7 +9,6 @@ import { TabbedPageHead } from "../../../widgets/common/TabbedPageHead";
 import { IconButton } from "../../../widgets/common/IconButton";
 import { Spinner } from "../../../widgets/common/Spinner";
 import { ErrorView } from "../../../widgets/common/ErrorView";
-import { Empty } from "../../../widgets/common/Empty";
 import { downloadJson } from "../../../utils/download";
 import { formatNumber } from "../../../utils/format";
 import type { IStatusRow } from "../../../model/StatusRow.model";
@@ -28,11 +27,7 @@ export const ControlView = ({ row, onBack }: IControlViewProps) => {
     const context = { symbol: row.symbol, strategyName: row.strategyName, exchangeName: row.exchangeName };
     const strategyContext = { strategyName: row.strategyName, exchangeName: row.exchangeName };
 
-    const { data, loading, error, reload } = useAsync<{ status: ControlStatusModel; price: number; paused: boolean } | null>(async () => {
-        const runtime = await ioc.runtimeViewService.getRuntimeInfo();
-        if (runtime.backtest) {
-            return null;
-        }
+    const { data, loading, error, reload } = useAsync<{ status: ControlStatusModel; price: number; paused: boolean }>(async () => {
         const [status, price, paused] = await Promise.all([
             ioc.controlViewService.getStrategyStatus(row.symbol, strategyContext),
             ioc.controlViewService.getAveragePrice(row.symbol, strategyContext),
@@ -134,7 +129,6 @@ export const ControlView = ({ row, onBack }: IControlViewProps) => {
             />
             {loading && !data && <Spinner fill />}
             {error && <ErrorView error={error} onRetry={() => void reload()} />}
-            {!loading && !error && data === null && <Empty>{t("Manual control is available in live mode only")}</Empty>}
             {data && (
                 <>
                     {isMobile ? (

@@ -35,7 +35,8 @@ export const StatusPage = () => {
     const isControl = pathname.endsWith("/control");
     const { data: symbolMap } = useSymbolMap();
     const { data: runtime } = useRuntimeInfo();
-    // Pending positions and manual control exist for a live engine only
+    // Only the empty-state wording depends on the engine mode: a backtest writes no pending positions.
+    // Manual control itself follows the data, like the original UI: any listed position can be controlled.
     const liveEngine = runtime ? !runtime.backtest : false;
 
     const { data: entries, loading, error, reload } = useAsync<IStatusEntry[]>(async () => {
@@ -91,8 +92,7 @@ export const StatusPage = () => {
             <button
                 className="btn p"
                 type="button"
-                disabled={!selected || !liveEngine}
-                title={liveEngine ? undefined : t("Manual control is available in live mode only")}
+                disabled={!selected}
                 onClick={() => selected && ioc.routerService.push(`/status/${selected.row.id}/control`)}
                 style={isMobile ? { flex: 1, justifyContent: "center" } : undefined}
             >
