@@ -52,6 +52,9 @@ const COLORS = {
 const NO_LEVELS: ICandleLevel[] = [];
 const NO_MARKERS: ICandleMarker[] = [];
 
+/** Room a marker label needs on each side of its bar (`Entry · DCA 1` at 11 px) */
+const LABEL_PX = 64;
+
 /**
  * Candles on lightweight-charts with TP / Entry / SL lines and event markers, in the design colours.
  * The chart is created once per mount and follows the container width through a ResizeObserver
@@ -72,24 +75,45 @@ export const CandleChart = ({ candles, levels = NO_LEVELS, markers = NO_MARKERS,
     const onVisibleCountRef = useRef(onVisibleCount);
     onVisibleCountRef.current = onVisibleCount;
 
-    /** Opens the chart on the focus window (padded), or on every candle without one */
+    /** Index of the candle a timestamp falls into: the last one at or before it (candles are sorted), the first when it is earlier than all */
+    const indexAt = (list: ICandleData[], timestamp: number): number => {
+        let low = 0;
+        let high = list.length - 1;
+        while (low < high) {
+            const middle = (low + high + 1) >> 1;
+            if (list[middle].timestamp <= timestamp) {
+                low = middle;
+            } else {
+                high = middle - 1;
+            }
+        }
+        return low;
+    };
+
+    /**
+     * Opens the chart on the focus window, or on every candle without one. The window is
+     * set as a logical range, so the padding may reach past the first loaded candle into
+     * empty space: the edge markers always get ~64 px for their labels, whatever the data
+     */
     const applyRange = () => {
         const chart = chartRef.current;
+        const container = containerRef.current;
         const list = candlesRef.current;
         const { focus: window, padBars: pad, markers: marks } = focusRef.current;
-        if (!chart || !list.length) {
+        if (!chart || !container || !list.length) {
             return;
         }
         if (window && list.length > 1) {
-            const step = list[1].timestamp - list[0].timestamp;
             // The first marker may sit before the window (an entry before activation): keep it padded too
             const firstMarker = marks.reduce((acc, marker) => (marker.timestamp >= list[0].timestamp ? Math.min(acc, marker.timestamp) : acc), window.from);
-            const start = Math.min(window.from, firstMarker);
-            // At least `pad` bars, and a share of the window so the edge markers keep room for their labels
-            const bars = Math.max(pad, Math.ceil(((window.to - start) / step) * 0.12));
-            const from = Math.max(list[0].timestamp, start - step * bars);
-            const to = Math.min(list[list.length - 1].timestamp, window.to + step * bars);
-            chart.timeScale().setVisibleRange({ from: toTime(from), to: toTime(to) });
+            const startIndex = indexAt(list, Math.min(window.from, firstMarker));
+            const endIndex = Math.min(list.length - 1, indexAt(list, window.to));
+            const span = Math.max(1, endIndex - startIndex + 1);
+            // Plot width without the price axis; padding in bars that comes to LABEL_PX at the resulting bar spacing
+            const plotWidth = Math.max(1, container.clientWidth - 64);
+            const labelBars = Math.ceil((LABEL_PX * span) / Math.max(1, plotWidth - 2 * LABEL_PX));
+            const bars = Math.max(pad, labelBars);
+            chart.timeScale().setVisibleLogicalRange({ from: startIndex - bars, to: endIndex + bars });
             return;
         }
         chart.timeScale().fitContent();
@@ -266,17 +290,37 @@ export const CandleChart = ({ candles, levels = NO_LEVELS, markers = NO_MARKERS,
         }
         const first = candles[0].timestamp;
         const last = candles[candles.length - 1].timestamp;
-        const list: SeriesMarker<Time>[] = markers
-            .filter((marker) => marker.timestamp >= first && marker.timestamp <= last)
-            .map((marker) => ({
-                time: toTime(marker.timestamp),
-                position: marker.position,
-                shape: marker.shape,
-                color: marker.color,
-                text: marker.text,
-            }))
-            .sort((a, b) => Number(a.time) - Number(b.time));
-        series.setMarkers(list);
+        const step = candles.length > 1 ? candles[1].timestamp - candles[0].timestamp : 0;
+        // Events that land on the same candle and side (Entry + DCA on a 1h bar, Exit + partial on 1d)
+        // become one marker with a joined label: stacked markers would overlap each other's text
+        // The candle a timestamp falls into (candles are sorted): markers are keyed by it, as the chart draws them
+        const barOf = (timestamp: number): number => {
+            let low = 0;
+            let high = candles.length - 1;
+            while (low < high) {
+                const middle = (low + high + 1) >> 1;
+                if (candles[middle].timestamp <= timestamp) {
+                    low = middle;
+                } else {
+                    high = middle - 1;
+                }
+            }
+            return candles[low].timestamp;
+        };
+        // Same side on the same or the neighbouring candle joins the previous marker: a marker drawn
+        // one bar later would sit on top of the earlier label
+        const inRange = markers.filter((item) => item.timestamp >= first && item.timestamp <= last).sort((a, b) => a.timestamp - b.timestamp);
+        const merged: (SeriesMarker<Time> & { bar: number })[] = [];
+        for (const marker of inRange) {
+            const bar = barOf(marker.timestamp);
+            const previous = [...merged].reverse().find((item) => item.position === marker.position);
+            if (previous && bar - previous.bar <= step) {
+                previous.text = [previous.text, marker.text].filter(Boolean).join(" · ");
+                continue;
+            }
+            merged.push({ bar, time: toTime(bar), position: marker.position, shape: marker.shape, color: marker.color, text: marker.text });
+        }
+        series.setMarkers(merged.map(({ bar: _bar, ...marker }) => marker).sort((a, b) => Number(a.time) - Number(b.time)));
     }, [markers, candles]);
 
     return <div ref={containerRef} style={fill ? { width: "100%", flex: 1, minHeight: 0, borderRadius: 8, overflow: "hidden" } : { width: "100%", height, borderRadius: 8, overflow: "hidden" }} />;

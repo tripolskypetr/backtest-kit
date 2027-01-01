@@ -181,7 +181,7 @@ export const SignalDetailsModal = ({ signalId, onBack, onClose }: ISignalDetails
             if (!entry.data.length) {
                 return <Empty>{describeMissingCandles(statusTimeframe, focus)}</Empty>;
             }
-            return <CandleChart candles={statusCandles} levels={levels} markers={markers} focus={focus} height={isMobile ? 220 : 260} />;
+            return <CandleChart candles={statusCandles} levels={levels} markers={markers} focus={focus} padBars={isMobile ? 3 : 20} height={isMobile ? 220 : 260} />;
         };
         const chart = (
             <div className="card" style={{ padding: isMobile ? "12px 14px" : "14px 16px", display: "flex", flexDirection: "column", gap: 10 }}>

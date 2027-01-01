@@ -50,8 +50,9 @@ export const focusCandles = (candles: ICandleData[], focus: ICandleFocus | null,
     if (end === -1) {
         end = candles.length;
     }
-    // About a sixth of the small chart stays left of the window: the entry marker's label is centred on its bar
-    const minPad = Math.max(1, Math.ceil(limit * 0.15));
+    // A fifth of the small chart, never under two bars, stays left of the window: the entry
+    // marker's label (`Entry · DCA 1` once merged, ~50 px each side) is centred on its bar
+    const minPad = Math.max(2, Math.ceil(limit * 0.2));
     const pad = Math.max(minPad, Math.floor((limit - Math.max(1, end - start)) / 2));
     const to = Math.min(candles.length, Math.max(0, start - pad) + limit);
     return candles.slice(Math.max(0, to - limit), to);

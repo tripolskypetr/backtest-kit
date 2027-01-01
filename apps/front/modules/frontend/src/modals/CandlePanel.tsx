@@ -68,7 +68,7 @@ export const CandlePanel = ({ symbol, interval, candles, error = null, onRetry, 
         if (!shown.length) {
             return <Empty>{describeMissingCandles(interval, focus)}</Empty>;
         }
-        return <CandleChart candles={shown} levels={levels} markers={markers} focus={focus} height={isMobile ? 220 : 360} fill onVisibleCount={setVisible} />;
+        return <CandleChart candles={shown} levels={levels} markers={markers} focus={focus} padBars={isMobile ? 3 : 20} height={isMobile ? 220 : 360} fill onVisibleCount={setVisible} />;
     };
     return (
         <>
