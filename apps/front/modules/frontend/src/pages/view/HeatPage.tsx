@@ -29,7 +29,7 @@ import { downloadJson, downloadText } from "../../utils/download";
 import { downloadMarkdown } from "../../utils/downloadMarkdown";
 import { formatFixed, formatMoney, formatNumber, formatPercent } from "../../utils/format";
 import type { IBalanceMeasure, TBudgetHistoryRow } from "../../model/Budget.model";
-import { HEAT_METRICS, rankBackground, type HeatRow } from "./heat/heatRank";
+import { HEAT_METRICS, rankBackground, type HeatRow, rankBackgroundBy, winShare, streakEdge } from "./heat/heatRank";
 import { fetchBalanceMeasure } from "./heat/balanceMeasure";
 
 const OPERATIONS_DESKTOP = 6;
@@ -203,14 +203,15 @@ export const HeatPage = () => {
                     </div>
                     {rows.length ? (
                         <div className="scroll-x">
-                            <table className="t" style={{ minWidth: 1120 }}>
+                            {/* Fixed layout: the column shares hold at any card width, long headers wrap instead of widening the table */}
+                            <table className="t" style={{ minWidth: 960, width: "100%", tableLayout: "fixed" }}>
                                 <thead>
                                     <tr>
                                         <th style={{ width: "15%" }}>{t("Symbol")}</th>
-                                        {HEAT_METRICS.map((metric) => <th key={metric.key} style={{ width: "7%" }}>{t(metric.label)}</th>)}
-                                        <th style={{ width: "7%" }}>{t("Won / lost")}</th>
-                                        <th style={{ width: "6%" }}>{t("Streaks")}</th>
-                                        <th style={{ width: "6%" }}>{t("Trades")}</th>
+                                        {HEAT_METRICS.map((metric) => <th key={metric.key} style={{ width: "7%", whiteSpace: "normal" }}>{t(metric.label)}</th>)}
+                                        <th style={{ width: "7%", whiteSpace: "normal" }}>{t("Won / lost")}</th>
+                                        <th style={{ width: "6%", whiteSpace: "normal" }}>{t("Streaks")}</th>
+                                        <th style={{ width: "6%", whiteSpace: "normal" }}>{t("Trades")}</th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -226,9 +227,9 @@ export const HeatPage = () => {
                                             {HEAT_METRICS.map((metric) => (
                                                 <td key={metric.key} className="mono" style={{ background: rankBackground(rows, row, metric.key) }}>{metricValue(row, metric.key, metric.format)}</td>
                                             ))}
-                                            <td className="mono">{row.winCount} / {row.lossCount}</td>
-                                            <td className="mono">{row.maxWinStreak} / {row.maxLossStreak}</td>
-                                            <td className="mono">{row.totalTrades}</td>
+                                            <td className="mono" style={{ background: rankBackgroundBy(rows, row, winShare) }}>{row.winCount} / {row.lossCount}</td>
+                                            <td className="mono" style={{ background: rankBackgroundBy(rows, row, streakEdge) }}>{row.maxWinStreak} / {row.maxLossStreak}</td>
+                                            <td className="mono" style={{ background: rankBackgroundBy(rows, row, (entry) => entry.totalTrades) }}>{row.totalTrades}</td>
                                         </tr>
                                     ))}
                                 </tbody>
@@ -334,7 +335,7 @@ export const HeatPage = () => {
                             <span style={{ flex: 1 }} />
                             {legend}
                         </div>
-                        {balance.curve.length ? <BalanceChart points={balance.curve} /> : <Empty>{t("No operations")}</Empty>}
+                        {balance.curve.length ? <BalanceChart points={balance.curve} fill /> : <Empty>{t("No operations")}</Empty>}
                     </div>
                     <div className="card" style={{ flex: "1.4 1 480px", minWidth: 0, overflow: "hidden" }}>
                         <div className="card-head">
@@ -364,7 +365,7 @@ export const HeatPage = () => {
                                                 <td className="mono">{row.symbol || "—"}</td>
                                                 <td className="mono" style={{ whiteSpace: "nowrap" }}>{formatAmount(rowAmount(row))}</td>
                                                 <td style={{ whiteSpace: "nowrap" }}>{pnl != null && <span className={`mono tone-${pnl < 0 ? "loss" : "profit"}`}>{formatMoney(pnl, 0)}</span>}</td>
-                                                <td className="muted" style={{ whiteSpace: "nowrap" }}>{rowNote(row)}</td>
+                                                <td className="muted" title={rowNote(row)} style={{ whiteSpace: "nowrap", maxWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{rowNote(row)}</td>
                                                 <td className="mono">{formatAmount(row.balance.free)}</td>
                                             </tr>
                                         );

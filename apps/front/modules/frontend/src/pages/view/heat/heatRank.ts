@@ -24,14 +24,12 @@ export const HEAT_METRICS: IHeatMetric[] = [
 ];
 
 /**
- * Cell background by rank among the symbols: the best of a column is 40 %
- * profit, the worst 40 % loss, the middle fades to the card colour.
+ * Cell background by rank of a derived number among the symbols: the best is
+ * 40 % profit, the worst 40 % loss, the middle fades to the card colour.
  */
-export const rankBackground = (rows: HeatRow[], row: HeatRow, key: keyof HeatRow): string | undefined => {
-    // Drawdown is a positive magnitude from the engine: smaller is better
-    const oriented = (entry: HeatRow) => (key === "maxDrawdown" && typeof entry[key] === "number" ? -Math.abs(entry[key] as number) : entry[key]);
-    const values = rows.map(oriented).filter((value): value is number => typeof value === "number" && !Number.isNaN(value));
-    const value = oriented(row);
+export const rankBackgroundBy = (rows: HeatRow[], row: HeatRow, pick: (entry: HeatRow) => unknown): string | undefined => {
+    const values = rows.map(pick).filter((value): value is number => typeof value === "number" && !Number.isNaN(value));
+    const value = pick(row);
     if (typeof value !== "number" || Number.isNaN(value) || values.length < 2) {
         return undefined;
     }
@@ -45,3 +43,13 @@ export const rankBackground = (rows: HeatRow[], row: HeatRow, key: keyof HeatRow
     const color = position > 0.5 ? "var(--profit)" : "var(--loss)";
     return `color-mix(in srgb, ${color} ${strength}%, var(--panel))`;
 };
+
+/** Cell background of a metric column; drawdown is a positive magnitude from the engine, so smaller is better */
+export const rankBackground = (rows: HeatRow[], row: HeatRow, key: keyof HeatRow): string | undefined =>
+    rankBackgroundBy(rows, row, (entry) => (key === "maxDrawdown" && typeof entry[key] === "number" ? -Math.abs(entry[key] as number) : entry[key]));
+
+/** Share of won trades: the rank behind the `Won / lost` column */
+export const winShare = (row: HeatRow): number | null => (row.winCount + row.lossCount ? row.winCount / (row.winCount + row.lossCount) : null);
+
+/** Longest winning minus longest losing streak: the rank behind the `Streaks` column */
+export const streakEdge = (row: HeatRow): number => row.maxWinStreak - row.maxLossStreak;

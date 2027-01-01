@@ -2,11 +2,14 @@ import { useMemo } from "react";
 import dayjs from "dayjs";
 
 import type { IBalancePoint } from "../../model/Budget.model";
+import { useElementSize } from "../../hooks/useElementSize";
 import { linearScale, ticks } from "./scale";
 
 interface IBalanceChartProps {
     points: IBalancePoint[];
     compact?: boolean;
+    /** Fill the flex parent instead of the fixed box: the plot follows the card's height */
+    fill?: boolean;
 }
 
 const DESKTOP = { width: 760, height: 260, left: 16, right: 70, top: 14, bottom: 34 };
@@ -15,8 +18,10 @@ const MOBILE = { width: 330, height: 200, left: 16, right: 48, top: 14, bottom: 
 const formatK = (value: number) => `${Math.round(value / 1000)}k`;
 
 /** Capital (accent), deployed (warn) and free (profit) lines over the journal */
-export const BalanceChart = ({ points, compact = false }: IBalanceChartProps) => {
-    const box = compact ? MOBILE : DESKTOP;
+export const BalanceChart = ({ points, compact = false, fill = false }: IBalanceChartProps) => {
+    const [hostRef, size] = useElementSize<HTMLDivElement>();
+    const fixed = compact ? MOBILE : DESKTOP;
+    const box = fill && size.width > 0 && size.height > 0 ? { ...fixed, width: size.width, height: size.height } : fixed;
     const plotRight = box.width - box.right;
     const plotBottom = box.height - box.bottom;
 
@@ -40,10 +45,11 @@ export const BalanceChart = ({ points, compact = false }: IBalanceChartProps) =>
     const { x, y, labelEvery, grid } = model;
     const line = (pick: (point: IBalancePoint) => number) => points.map((point) => `${x(point.timestamp).toFixed(1)},${y(pick(point)).toFixed(1)}`).join(" ");
 
-    return (
+    const svg = (
         <svg
             viewBox={`0 0 ${box.width} ${box.height}`}
-            width="100%"
+            width={fill ? box.width : "100%"}
+            height={fill ? box.height : undefined}
             role="img"
             aria-label="Capital, deployed and free balance over the frame"
             style={{ display: "block", fontFamily: "var(--mono)" }}
@@ -65,6 +71,16 @@ export const BalanceChart = ({ points, compact = false }: IBalanceChartProps) =>
                 ) : null,
             )}
         </svg>
+    );
+
+    if (!fill) {
+        return svg;
+    }
+    // The host is measured; the SVG is drawn at that exact size so text never scales
+    return (
+        <div ref={hostRef} style={{ flex: 1, minHeight: 220, width: "100%", overflow: "hidden" }}>
+            {size.width > 0 && size.height > 0 && svg}
+        </div>
     );
 };
 
