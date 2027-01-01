@@ -115,7 +115,11 @@ export const StatusPage = () => {
                 symbols={symbols}
                 symbolMap={symbolMap}
                 onSymbol={(next) => ioc.routerService.replace(`/status/control/${next}`)}
-                onBack={() => ioc.routerService.push(selected ? `/status/${selected.row.id}` : "/status")}
+                onBack={() => {
+                    // A commit may have changed the positions while the panel was open
+                    void reload();
+                    ioc.routerService.push(selected ? `/status/${selected.row.id}` : "/status");
+                }}
             />
         );
     }

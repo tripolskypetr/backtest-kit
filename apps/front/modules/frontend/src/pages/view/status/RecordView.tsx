@@ -1,11 +1,12 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
+import { Fieldset, TextInput } from "@mantine/core";
 
 import { t } from "../../../i18n";
 import { useIsMobile } from "../../../app/useIsMobile";
 import { ChevronDownIcon, ChevronRightIcon, SearchIcon } from "../../../app/icons";
 import { IconButton } from "../../../widgets/common/IconButton";
 import { Chip } from "../../../widgets/common/Chip";
-import { formatNumber, formatPercent } from "../../../utils/format";
+import { formatDateTime, formatNumber, formatPercent } from "../../../utils/format";
 import type { StrategyStatus } from "backtest-kit";
 
 interface IRecordViewProps {
@@ -33,12 +34,18 @@ const valueTone = (key: string, value: unknown): string | undefined => {
     return undefined;
 };
 
+/** Epoch milliseconds of the record (`scheduledAt`, `pendingAt`, `timestamp`) read as dates */
+const isTimestampKey = (key: string, value: number) => (/At$|timestamp/i.test(key)) && value > 1e12;
+
 const formatValue = (key: string, value: unknown): string => {
     if (value == null) {
         return "—";
     }
     if (typeof value === "number") {
-        return PRICE_KEYS.has(key) ? formatNumber(value) : String(value);
+        if (PRICE_KEYS.has(key)) {
+            return formatNumber(value);
+        }
+        return isTimestampKey(key, value) ? formatDateTime(value) : String(value);
     }
     if (typeof value === "boolean") {
         return value ? t("yes") : t("no");
@@ -104,9 +111,13 @@ const signalSummary = (value: Json): string => {
     return parts.join(" · ");
 };
 
+/** Long free text (`note`, `closeNote`, `payload`) takes the whole row of the grid */
+const WIDE_KEYS = /note$|payload/i;
+
 /**
  * `control_status` record: every key of the strategy status is a collapsible
- * section — objects as key/value grids, the commit queue as a table.
+ * fieldset — objects as read-only Mantine fields like the detail modals, the
+ * commit queue as a table.
  */
 export const RecordView = ({ record, search, onSearch }: IRecordViewProps) => {
     const isMobile = useIsMobile();
@@ -125,39 +136,51 @@ export const RecordView = ({ record, search, onSearch }: IRecordViewProps) => {
     const isOpen = (key: string) => expandAll || !!open[key];
     const toggle = (key: string) => setOpen((state) => ({ ...state, [key]: !isOpen(key) }));
 
-    const renderHeader = (key: string, summary: string) => (
+    const legend = (key: string, summary: string) => (
         <button
             type="button"
             onClick={() => toggle(key)}
-            style={{ display: "flex", alignItems: "center", gap: 8, padding: isMobile ? 0 : "6px 0 4px", minHeight: isMobile ? 36 : undefined, background: "transparent", border: 0, color: "var(--text)", cursor: "pointer", fontFamily: "inherit", textAlign: "left", width: "100%", minWidth: 0 }}
+            aria-expanded={isOpen(key)}
+            style={{ display: "flex", alignItems: "center", gap: 8, padding: 0, background: "transparent", border: 0, color: "var(--text)", cursor: "pointer", fontFamily: "inherit", textAlign: "left", minWidth: 0, maxWidth: "100%" }}
         >
-            <span style={{ display: "inline-flex", color: "var(--text-3)" }}>{isOpen(key) ? <ChevronDownIcon /> : <ChevronRightIcon />}</span>
-            <span style={{ fontSize: 13, fontWeight: 600 }}>{key}</span>
-            <span className="mono" style={{ fontSize: isMobile ? 10.5 : 11, color: "var(--text-3)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0 }}>{summary}</span>
+            <span style={{ display: "inline-flex", color: "var(--text-3)" }}>{isOpen(key) ? <ChevronDownIcon size={16} /> : <ChevronRightIcon size={16} />}</span>
+            <span style={{ fontSize: 14, fontWeight: 500 }}>{key}</span>
+            {summary && <span className="mono" style={{ fontSize: 11, color: "var(--text-3)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0 }}>{summary}</span>}
         </button>
     );
 
-    const renderPairs = (value: Json) => {
+    const renderFields = (value: Json) => {
         const pairs = flatten(value).filter(([key, entry]) => matches(key, entry));
         if (!pairs.length) {
-            return null;
+            return <span style={{ fontSize: 12.5, color: "var(--text-3)" }}>{t("Nothing matches the search")}</span>;
         }
         return (
-            <div style={isMobile ? { display: "flex", flexDirection: "column" } : { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(220px, 100%), 1fr))", gap: "8px 24px", paddingLeft: 26, fontSize: 13 }}>
-                {pairs.map(([key, entry]) => (
-                    <div key={key} style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: isMobile ? "7px 0" : "6px 0", borderBottom: "1px solid var(--border-row)", fontSize: isMobile ? 12.5 : undefined }}>
-                        <span style={{ color: "var(--text-3)" }}>{key}</span>
-                        <span className={key === "note" && !isMobile ? undefined : "mono"} style={{ textAlign: "right", color: valueTone(key, entry) || (key === "note" ? "var(--text-2)" : "var(--text)") }}>
-                            {formatValue(key, entry)}
-                        </span>
-                    </div>
-                ))}
+            <div className="field-grid">
+                {pairs.map(([key, entry]) => {
+                    const text = formatValue(key, entry);
+                    const tone = valueTone(key, entry);
+                    const wide = WIDE_KEYS.test(key);
+                    return (
+                        <TextInput
+                            key={key}
+                            label={key}
+                            value={text}
+                            readOnly
+                            title={text}
+                            classNames={{ input: wide ? undefined : "mono" }}
+                            styles={{ input: tone ? { color: tone } : undefined, root: wide ? { gridColumn: "1 / -1" } : undefined }}
+                        />
+                    );
+                })}
             </div>
         );
     };
 
     const renderQueue = (items: Json[]) => {
         const rows = items.filter((item) => !query || JSON.stringify(item).toLowerCase().includes(query));
+        if (!rows.length) {
+            return <span style={{ fontSize: 12.5, color: "var(--text-3)" }}>{query ? t("Nothing matches the search") : t("No operations")}</span>;
+        }
         if (isMobile) {
             return rows.map((item, index) => (
                 <div key={index} style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 0", borderBottom: "1px solid var(--border-row)", fontSize: 12.5 }}>
@@ -168,7 +191,7 @@ export const RecordView = ({ record, search, onSearch }: IRecordViewProps) => {
             ));
         }
         return (
-            <div style={{ paddingLeft: 26, overflowX: "auto" }}>
+            <div style={{ overflowX: "auto" }}>
                 <table className="t" style={{ minWidth: 520 }}>
                     <thead>
                         <tr>
@@ -194,6 +217,18 @@ export const RecordView = ({ record, search, onSearch }: IRecordViewProps) => {
             </div>
         );
     };
+
+    /** A collapsed section is just its legend: the frame appears with the fields */
+    const section = (key: string, summary: string, content: () => ReactNode) =>
+        isOpen(key) ? (
+            <Fieldset key={key} legend={legend(key, summary)}>
+                {content()}
+            </Fieldset>
+        ) : (
+            <div key={key} style={{ padding: "2px 6px" }}>
+                {legend(key, summary)}
+            </div>
+        );
 
     return (
         <div className="card" style={{ overflow: "hidden", display: "flex", flexDirection: "column", gap: isMobile ? 8 : 0, padding: isMobile ? "12px 14px" : 0 }}>
@@ -233,30 +268,17 @@ export const RecordView = ({ record, search, onSearch }: IRecordViewProps) => {
                     </button>
                 </div>
             )}
-            <div style={{ padding: isMobile ? 0 : "4px 16px 14px", display: "flex", flexDirection: "column", gap: isMobile ? 4 : 14 }}>
+            <div style={{ padding: isMobile ? 0 : "14px 16px 16px", display: "flex", flexDirection: "column", gap: isMobile ? 10 : 12 }}>
                 {sections.map(([key, value]) => {
                     if (Array.isArray(value)) {
-                        return (
-                            <div key={key} style={{ display: "flex", flexDirection: "column", gap: isMobile ? 4 : 6 }}>
-                                {renderHeader(key, `${value.length} ${t("items")}`)}
-                                {isOpen(key) && value.length > 0 && renderQueue(value as Json[])}
-                            </div>
-                        );
+                        return section(key, `${value.length} ${t("items")}`, () => renderQueue(value as Json[]));
                     }
                     if (isObject(value)) {
-                        const summary = key === "createSignal" ? String(value.id ?? "") : signalSummary(value);
-                        return (
-                            <div key={key} style={{ display: "flex", flexDirection: "column", gap: isMobile ? 4 : 6 }}>
-                                {renderHeader(key, summary)}
-                                {isOpen(key) && renderPairs(value)}
-                            </div>
-                        );
+                        return section(key, key === "createSignal" ? String(value.id ?? "") : signalSummary(value), () => renderFields(value));
                     }
-                    return (
-                        <div key={key} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                            {renderHeader(key, value == null ? "" : formatValue(key, value))}
-                        </div>
-                    );
+                    return section(key, value == null ? "" : formatValue(key, value), () => (
+                        <TextInput label={key} value={formatValue(key, value)} readOnly classNames={{ input: "mono" }} />
+                    ));
                 })}
             </div>
         </div>
