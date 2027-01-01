@@ -28,8 +28,10 @@ export const HEAT_METRICS: IHeatMetric[] = [
  * profit, the worst 40 % loss, the middle fades to the card colour.
  */
 export const rankBackground = (rows: HeatRow[], row: HeatRow, key: keyof HeatRow): string | undefined => {
-    const values = rows.map((entry) => entry[key]).filter((value): value is number => typeof value === "number" && !Number.isNaN(value));
-    const value = row[key];
+    // Drawdown is a positive magnitude from the engine: smaller is better
+    const oriented = (entry: HeatRow) => (key === "maxDrawdown" && typeof entry[key] === "number" ? -Math.abs(entry[key] as number) : entry[key]);
+    const values = rows.map(oriented).filter((value): value is number => typeof value === "number" && !Number.isNaN(value));
+    const value = oriented(row);
     if (typeof value !== "number" || Number.isNaN(value) || values.length < 2) {
         return undefined;
     }

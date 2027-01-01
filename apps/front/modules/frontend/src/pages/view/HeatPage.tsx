@@ -10,6 +10,8 @@ import { useIsMobile } from "../../app/useIsMobile";
 import { AppLink } from "../../app/AppLink";
 import { BackIcon, ChevronRightIcon, CodeIcon, FileTextIcon, PrintIcon, RefreshIcon } from "../../app/icons";
 import { useAsync } from "../../hooks/useAsync";
+import { useMode } from "../../app/useMode";
+import { buildDatasetHeat } from "../../widgets/status/datasetStatus";
 import { useSymbolMap } from "../../hooks/useSymbolMap";
 import { TabbedPageHead } from "../../widgets/common/TabbedPageHead";
 import { IconButton } from "../../widgets/common/IconButton";
@@ -43,7 +45,9 @@ const metricValue = (row: HeatRow, key: keyof HeatRow, format: "percent" | "fixe
     if (typeof value !== "number") {
         return "—";
     }
-    return format === "percent" ? formatPercent(value, 2, key === "totalPnl") : formatFixed(value);
+    // The engine reports drawdown as a positive magnitude; it reads as a loss
+    const shown = key === "maxDrawdown" && value !== null ? -Math.abs(value) : value;
+    return format === "percent" ? formatPercent(shown, 2, key === "totalPnl" || key === "maxDrawdown") : formatFixed(shown);
 };
 
 const rowPnl = (row: TBudgetHistoryRow): number | null => ("pnl" in row && typeof row.pnl === "number" ? row.pnl : null);
@@ -83,11 +87,17 @@ export const HeatPage = () => {
     const { data: symbolMap } = useSymbolMap();
     const [page, setPage] = useState(0);
 
+    const mode = useMode();
     const { data, loading, error, reload } = useAsync<{ heat: HeatmapStatisticsModel; runtime: IRuntimeInfo; balance: IBalanceMeasure | null }>(async () => {
-        const [heat, runtime] = await Promise.all([ioc.heatViewService.getStrategyHeatData(), ioc.runtimeViewService.getRuntimeInfo()]);
+        const [engineHeat, runtime] = await Promise.all([ioc.heatViewService.getStrategyHeatData(), ioc.runtimeViewService.getRuntimeInfo()]);
         const balance = await fetchBalanceMeasure(runtime);
-        return { heat, runtime, balance };
-    });
+        if (runtime.backtest === (mode === "backtest")) {
+            return { heat: engineHeat, runtime, balance };
+        }
+        // The engine runs in the other mode: the same metrics from this dataset's closed signals
+        const rows = mode === "live" ? await ioc.storageViewService.listSignalLive() : await ioc.storageViewService.listSignalBacktest();
+        return { heat: buildDatasetHeat(rows), runtime, balance };
+    }, [mode]);
 
     const handleRefresh = async () => {
         ioc.heatViewService.getStrategyHeatData.clear();
@@ -109,7 +119,7 @@ export const HeatPage = () => {
         return { won, lost, best: rows[0] || null };
     }, [rows]);
 
-    const modeLabel = data ? (data.runtime.backtest ? t("backtest") : t("live")) : "";
+    const modeLabel = mode === "live" ? t("live") : t("backtest");
 
     const tabs = (
         <div className="tabs" role="tablist" style={isMobile ? undefined : { gap: 20, border: 0, overflow: "visible" }}>

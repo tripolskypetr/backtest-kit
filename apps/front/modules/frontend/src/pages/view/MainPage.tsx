@@ -174,7 +174,7 @@ export const MainPage = () => {
                         />
                         <Kpi
                             label={t("Avg duration")}
-                            value={`${formatFixed(status.portfolioAvgDuration, 1)} ${t("min")}`}
+                            value={status.portfolioAvgDuration == null ? "—" : `${formatFixed(status.portfolioAvgDuration, 1)} ${t("min")}`}
                             detail={`${t("Wins")} ${formatFixed(status.portfolioAvgWinDuration, 1)} · ${t("losses")} ${formatFixed(status.portfolioAvgLossDuration, 1)}`}
                         />
                         <Kpi

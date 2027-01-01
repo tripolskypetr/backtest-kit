@@ -18,6 +18,7 @@ import { FieldView } from "../widgets/fields/FieldView";
 import { PositionPanels } from "../widgets/position/PositionPanels";
 import { positionViewOfRow } from "../widgets/position/positionView";
 import { SignalNotificationCard } from "../widgets/notification/SignalNotificationCard";
+import { VirtualList } from "../widgets/common/VirtualList";
 import { CandleChart, type ICandleMarker } from "../widgets/chart/CandleChart";
 import { copyToClipboard } from "../utils/copyToClipboard";
 import { downloadJson } from "../utils/download";
@@ -218,12 +219,17 @@ export const SignalDetailsModal = ({ signalId, onBack, onClose }: ISignalDetails
                     <span style={{ fontSize: 14, fontWeight: 600 }}>{t("Notifications of this signal")}</span>
                     <span className="mono" style={{ fontSize: 12, color: "var(--text-3)" }}>{data.notifications.length} {t("events")}</span>
                 </div>
-                <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                    {data.notifications.map((item) => (
-                        <SignalNotificationCard key={item.id} item={item} onClick={(entry) => ioc.modalService.pickNotification(entry.id)} />
-                    ))}
-                    {!data.notifications.length && <Empty>{t("No notifications")}</Empty>}
-                </div>
+                {data.notifications.length ? (
+                    <VirtualList
+                        items={data.notifications}
+                        itemKey={(item) => item.id}
+                        estimateSize={isMobile ? 360 : 150}
+                        gap={10}
+                        renderItem={(item) => <SignalNotificationCard item={item} onClick={(entry) => ioc.modalService.pickNotification(entry.id)} />}
+                    />
+                ) : (
+                    <Empty>{t("No notifications")}</Empty>
+                )}
             </>
         );
     };

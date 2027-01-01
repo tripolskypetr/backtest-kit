@@ -24,17 +24,16 @@ export const Header = ({ onBell }: IHeaderProps) => {
 
     return (
         <header className="header">
-            <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: "var(--text-3)", flexWrap: "wrap" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: "var(--text-3)", flex: "1 1 160px", minWidth: 0, overflow: "hidden", whiteSpace: "nowrap" }}>
                 {crumbs.map((crumb, index) => (
                     <Fragment key={`${index}-${crumb}`}>
                         {index > 0 && <span>/</span>}
-                        <span style={index === crumbs.length - 1 ? { color: "var(--text)", fontWeight: 600 } : undefined}>
+                        <span style={{ overflow: "hidden", textOverflow: "ellipsis", ...(index === crumbs.length - 1 ? { color: "var(--text)", fontWeight: 600 } : {}) }}>
                             {crumb}
                         </span>
                     </Fragment>
                 ))}
             </div>
-            <div style={{ flex: 1 }} />
             <ModeSwitch />
             <RuntimePill />
             <div style={{ display: "flex", gap: 8 }}>

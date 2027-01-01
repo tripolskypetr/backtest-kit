@@ -316,10 +316,10 @@ export const DashboardPage = () => {
                         </>
                     ) : (
                         <>
-                            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(300px, 100%), 1fr))", gap: 12, alignItems: "start" }}>
-                                <div className="card" style={{ padding: "16px 18px", display: "flex", flexDirection: "column", gap: 12 }}>
+                            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(300px, 100%), 1fr))", gridAutoRows: 380, gap: 12, alignItems: "stretch" }}>
+                                <div className="card" style={{ padding: "16px 18px", display: "flex", flexDirection: "column", gap: 12, minWidth: 0, overflow: "hidden" }}>
                                     <span style={{ fontSize: 14, fontWeight: 600 }}>{t("Trade performance")}</span>
-                                    <div style={{ display: "flex", alignItems: "center", gap: 20, flexWrap: "wrap" }}>
+                                    <div style={{ display: "flex", alignItems: "center", gap: 20, flexWrap: "wrap", flex: 1 }}>
                                         <div style={{ flex: "0 0 200px" }}>
                                             <DonutChart won={measures.performance.resolvedCount} total={measures.performance.total} caption={`${measures.performance.resolvedCount} ${t("of")} ${measures.performance.total} ${t("won")}`} />
                                         </div>
@@ -330,23 +330,25 @@ export const DashboardPage = () => {
                                         </div>
                                     </div>
                                 </div>
-                                <div className="card" style={{ padding: "16px 18px", display: "flex", flexDirection: "column", gap: 12 }}>
+                                <div className="card" style={{ padding: "16px 18px", display: "flex", flexDirection: "column", gap: 12, minWidth: 0, overflow: "hidden" }}>
                                     <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
                                         <span style={{ fontSize: 14, fontWeight: 600 }}>{t("Trades per day")}</span>
                                         <span style={{ flex: 1 }} />
                                         <Legend color="var(--profit)" label={t("Resolved")} />
                                         <Legend color="var(--loss)" label={t("Rejected")} />
                                     </div>
-                                    {measures.daily.length ? <TradesPerDayChart items={measures.daily} /> : <Empty>{t("No closed trades")}</Empty>}
+                                    <div style={{ flex: 1, display: "flex", alignItems: "center", minHeight: 0 }}>
+                                        {measures.daily.length ? <TradesPerDayChart items={measures.daily} compact /> : <Empty>{t("No closed trades")}</Empty>}
+                                    </div>
                                 </div>
-                                <div className="card" style={{ padding: "16px 18px", display: "flex", flexDirection: "column", gap: 18 }}>
+                                <div className="card" style={{ padding: "16px 18px", display: "flex", flexDirection: "column", gap: 18, minWidth: 0, overflow: "hidden" }}>
                                     <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
                                         <span style={{ fontSize: 14, fontWeight: 600 }}>{t("Success rate by symbol")}</span>
                                         <span style={{ flex: 1 }} />
                                         <Legend color="var(--profit)" label={t("Won")} />
                                         <Legend color="var(--loss)" label={t("Lost")} />
                                     </div>
-                                    <div style={{ display: "flex", flexDirection: "column", gap: 18, maxHeight: 400, overflowY: "auto", paddingRight: 4 }}>{renderRates()}</div>
+                                    <div style={{ display: "flex", flexDirection: "column", gap: 18, flex: 1, minHeight: 0, overflowY: "auto", paddingRight: 4 }}>{renderRates()}</div>
                                 </div>
                             </div>
                             {renderSignalsDesktop()}

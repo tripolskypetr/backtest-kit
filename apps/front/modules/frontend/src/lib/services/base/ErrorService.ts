@@ -21,7 +21,8 @@ export class ErrorService {
     public handleGlobalError = (error: Error) => {
         this.loggerService.error(error);
         this._lastError = error;
-        this.routerService.push("/error_page");
+        // Replace, so Back does not return to the error screen
+        this.routerService.replace("/error_page");
         this.errorSubject.next(error);
     };
 }

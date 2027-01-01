@@ -148,6 +148,7 @@ export const SignalsView = ({ rows }: ISignalsViewProps) => {
             <>
                 <div className="chips">{renderChips()}</div>
                 {summaryLine}
+                <div className="page-scroll" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
                 {visibleGroups.map((group) => {
                     const { items, from, visible, pager } = paginate(group);
                     return (
@@ -212,6 +213,7 @@ export const SignalsView = ({ rows }: ISignalsViewProps) => {
                         </div>
                     );
                 })}
+                </div>
             </>
         );
     }
@@ -224,6 +226,7 @@ export const SignalsView = ({ rows }: ISignalsViewProps) => {
                 <span style={{ flex: 1 }} />
                 {summaryLine}
             </div>
+            <div className="page-scroll" style={{ display: "flex", flexDirection: "column", gap: 20 }}>
             {visibleGroups.map((group) => {
                 const { items, from, visible, pager } = paginate(group);
                 return (
@@ -305,6 +308,7 @@ export const SignalsView = ({ rows }: ISignalsViewProps) => {
                     </div>
                 );
             })}
+            </div>
         </>
     );
 };

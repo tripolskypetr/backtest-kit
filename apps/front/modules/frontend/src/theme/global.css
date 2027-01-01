@@ -486,6 +486,11 @@ button {
     overflow-y: auto;
 }
 
+/* Rows of a scrolling region keep their height instead of shrinking into the viewport */
+.page-scroll > * {
+    flex-shrink: 0;
+}
+
 /* Side-by-side columns that scroll on their own (runs + report, tree + preview, positions + detail) */
 .page-columns {
     flex: 1;

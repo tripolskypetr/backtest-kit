@@ -16,6 +16,10 @@ export class RouterService {
 
     public attach = (router: Router) => {
         this._router = router;
+        // The error screen is never a start page: a reload there begins from Main
+        if (router.state.location.pathname === "/error_page") {
+            router.navigate(this.withSearch("/main"), { replace: true });
+        }
     };
 
     public get pathname() {

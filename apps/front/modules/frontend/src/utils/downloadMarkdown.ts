@@ -11,7 +11,12 @@ export async function downloadMarkdown(content: string, fileName = "document.pdf
 
     const element = document.createElement("div");
     element.innerHTML = renderMarkdown(content);
+    // The print copy is styled inline only: the application's dark theme classes must not reach the PDF
+    for (const node of Array.from(element.querySelectorAll("[class]"))) {
+        node.removeAttribute("class");
+    }
     element.style.padding = "20px";
+    element.style.background = "#fff";
     element.style.fontFamily = "Arial, sans-serif";
     element.style.fontSize = "12pt";
     element.style.lineHeight = "1.5";
@@ -40,6 +45,13 @@ export async function downloadMarkdown(content: string, fileName = "document.pdf
         cell.style.border = "1px solid #ccc";
         cell.style.padding = "4px 8px";
         cell.style.textAlign = "left";
+        cell.style.color = "#111";
+        cell.style.background = "#fff";
+        cell.style.whiteSpace = "nowrap";
+    }
+    for (const wrapper of Array.from(element.querySelectorAll<HTMLElement>("div"))) {
+        wrapper.style.overflow = "visible";
+        wrapper.style.background = "transparent";
     }
 
     // Keep headings, lines and rows whole across page edges

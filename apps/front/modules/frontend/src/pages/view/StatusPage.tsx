@@ -7,6 +7,7 @@ import { usePageCrumbs } from "../../app/crumbs";
 import { useIsMobile } from "../../app/useIsMobile";
 import { DownloadIcon, PrintIcon, RefreshIcon, SlidersIcon } from "../../app/icons";
 import { useAsync } from "../../hooks/useAsync";
+import { useRuntimeInfo } from "../../hooks/useRuntimeInfo";
 import { useSymbolMap } from "../../hooks/useSymbolMap";
 import { TabbedPageHead } from "../../widgets/common/TabbedPageHead";
 import { IconButton } from "../../widgets/common/IconButton";
@@ -33,6 +34,9 @@ export const StatusPage = () => {
     const isMobile = useIsMobile();
     const isControl = pathname.endsWith("/control");
     const { data: symbolMap } = useSymbolMap();
+    const { data: runtime } = useRuntimeInfo();
+    // Pending positions and manual control exist for a live engine only
+    const liveEngine = runtime ? !runtime.backtest : false;
 
     const { data: entries, loading, error, reload } = useAsync<IStatusEntry[]>(async () => {
         const rows = await ioc.statusViewService.getStatusList();
@@ -87,7 +91,8 @@ export const StatusPage = () => {
             <button
                 className="btn p"
                 type="button"
-                disabled={!selected}
+                disabled={!selected || !liveEngine}
+                title={liveEngine ? undefined : t("Manual control is available in live mode only")}
                 onClick={() => selected && ioc.routerService.push(`/status/${selected.row.id}/control`)}
                 style={isMobile ? { flex: 1, justifyContent: "center" } : undefined}
             >
@@ -110,7 +115,7 @@ export const StatusPage = () => {
         data ? <StatusDetail key={row.id} row={row} data={data} symbolMap={symbolMap} /> : <Empty>{t("No status data")}</Empty>;
 
     return (
-        <div className="page">
+        <div className={`page${isMobile ? "" : " page-fixed"}`}>
             <TabbedPageHead title={t("Pending Status")} subtitle={t("Live positions by strategy · select one to inspect its state")} tabs={null} actions={actions} />
             {loading && !entries && <Spinner fill />}
             {error && <ErrorView error={error} onRetry={() => void reload()} />}
@@ -121,9 +126,11 @@ export const StatusPage = () => {
                         {selected && detail(selected.detail, selected.row)}
                     </>
                 ) : (
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: 16, alignItems: "flex-start" }}>
+                    <div className="page-columns">
                         <StatusList entries={entries} selectedId={selected?.row.id || null} onSelect={handleSelect} symbolMap={symbolMap} />
-                        {selected ? detail(selected.detail, selected.row) : <div style={{ flex: "999 1 560px" }}><Empty>{t("No active signals")}</Empty></div>}
+                        <div className="page-scroll" style={{ flex: "999 1 560px", minWidth: 0 }}>
+                            {selected ? detail(selected.detail, selected.row) : <Empty>{liveEngine ? t("No active signals") : t("A backtest has no pending positions")}</Empty>}
+                        </div>
                     </div>
                 )
             )}

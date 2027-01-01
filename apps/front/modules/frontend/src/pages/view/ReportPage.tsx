@@ -173,13 +173,13 @@ export const ReportPage = () => {
     }
 
     return (
-        <div className="page">
+        <div className="page page-fixed">
             <TabbedPageHead title={t("Markdown Reports")} subtitle={t("Strategy-performance reports rendered from the engine's markdown")} tabs={null} actions={actions} />
             {loading && !runs && <Spinner fill />}
             {error && <ErrorView error={error} onRetry={() => void reload()} />}
             {runs && (
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 16, alignItems: "flex-start" }}>
-                    <div className="card" style={{ flex: "0 1 300px", minWidth: 260, display: "flex", flexDirection: "column", padding: "6px 0 8px" }}>
+                <div className="page-columns">
+                    <div className="card" style={{ flex: "0 1 300px", minWidth: 260, display: "flex", flexDirection: "column", padding: "6px 0 8px", overflowY: "auto" }}>
                         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "8px 14px 6px" }}>
                             <span style={{ fontSize: 13, fontWeight: 600 }}>{runsTitle}</span>
                             <span className="mono" style={{ fontSize: 12, color: "var(--text-3)" }}>{runs.length}</span>
@@ -192,11 +192,11 @@ export const ReportPage = () => {
                             </div>
                         ))}
                     </div>
-                    <div className="card" style={{ flex: "999 1 560px", minWidth: 0, overflow: "hidden" }}>
+                    <div className="card" style={{ flex: "999 1 560px", minWidth: 0, overflow: "hidden", display: "flex", flexDirection: "column" }}>
                         {context ? (
                             <>
                                 <ReportTabs kinds={kinds} value={currentKind} onChange={setKind} />
-                                {report}
+                                <div className="page-scroll">{report}</div>
                             </>
                         ) : (
                             <Empty>{t("Select a run")}</Empty>

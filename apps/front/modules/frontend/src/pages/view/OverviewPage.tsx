@@ -72,7 +72,7 @@ export const OverviewPage = () => {
     );
 
     return (
-        <div className="page">
+        <div className={`page${view === "signals" ? " page-fixed" : ""}`}>
             <TabbedPageHead title={t("Portfolio Overview")} subtitle={subtitle} tabs={tabs} actions={actions} />
             {loading && !rows && <Spinner fill />}
             {error && <ErrorView error={error} onRetry={() => void reload()} />}

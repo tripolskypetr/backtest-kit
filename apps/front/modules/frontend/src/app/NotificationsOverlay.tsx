@@ -11,7 +11,9 @@ import { Spinner } from "../widgets/common/Spinner";
 import { Empty } from "../widgets/common/Empty";
 import { ErrorView } from "../widgets/common/ErrorView";
 import { NotificationRow } from "../widgets/notification/NotificationRow";
-import { isSignalNotification } from "../widgets/notification/notificationMeta";
+import { isOfDataset, isSignalNotification } from "../widgets/notification/notificationMeta";
+import { VirtualList } from "../widgets/common/VirtualList";
+import { useMode } from "./useMode";
 
 interface INotificationsOverlayProps {
     open: boolean;
@@ -36,6 +38,7 @@ const PANEL_STYLE: React.CSSProperties = {
  */
 export const NotificationsOverlay = ({ open, onClose }: INotificationsOverlayProps) => {
     const isMobile = useIsMobile();
+    const mode = useMode();
     const [tab, setTab] = useState<Tab>("all");
     const { data, loading, error, reload } = useAsync<NotificationModel[]>(
         () => (open ? ioc.notificationViewService.getList() : Promise.resolve([])),
@@ -65,7 +68,7 @@ export const NotificationsOverlay = ({ open, onClose }: INotificationsOverlayPro
         return null;
     }
 
-    const items = (data || []).filter((item) => tab === "all" || isSignalNotification(item));
+    const items = (data || []).filter((item) => isOfDataset(item, mode) && (tab === "all" || isSignalNotification(item)));
 
     const handlePick = (item: NotificationModel) => {
         onClose();
@@ -77,7 +80,9 @@ export const NotificationsOverlay = ({ open, onClose }: INotificationsOverlayPro
         ioc.routerService.push("/notifications");
     };
 
-    const list = (
+    const list = items.length ? (
+        <VirtualList items={items} itemKey={(item) => item.id} estimateSize={60} renderItem={(item) => <NotificationRow item={item} onClick={handlePick} />} />
+    ) : (
         <div style={{ flex: 1, minHeight: 0, overflowY: "auto", display: "flex", flexDirection: "column" }}>
             {loading && !data?.length && <Spinner fill />}
             {error && (
@@ -85,10 +90,7 @@ export const NotificationsOverlay = ({ open, onClose }: INotificationsOverlayPro
                     <ErrorView error={error} onRetry={() => void reload()} />
                 </div>
             )}
-            {!loading && !error && !items.length && <Empty>{t("No notifications")}</Empty>}
-            {items.map((item) => (
-                <NotificationRow key={item.id} item={item} onClick={handlePick} />
-            ))}
+            {!loading && !error && <Empty>{t("No notifications")}</Empty>}
         </div>
     );
 
