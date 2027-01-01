@@ -1250,4 +1250,7 @@ export const LOCALE: Record<string, string> = {
   "A backtest has no live symbols": "У бэктеста нет live-символов",
   "No live symbols": "Нет live-символов",
   "The engine runs no live symbols, so there is nothing to control": "Движок не ведёт live-символов — управлять нечем",
+  // Added for the ui2 frontend
+  "no open position — the run is waiting for a signal": "открытой позиции нет — запуск ждёт сигнал",
+  "no position": "нет позиции",
 };

@@ -1250,4 +1250,7 @@ export const LOCALE: Record<string, string> = {
   "A backtest has no live symbols": "बैकटेस्ट में लाइव सिंबल नहीं होते",
   "No live symbols": "कोई लाइव सिंबल नहीं",
   "The engine runs no live symbols, so there is nothing to control": "इंजन कोई लाइव सिंबल नहीं चला रहा, नियंत्रित करने को कुछ नहीं",
+  // Added for the ui2 frontend
+  "no open position — the run is waiting for a signal": "कोई खुली पोज़िशन नहीं — रन सिग्नल की प्रतीक्षा में है",
+  "no position": "कोई पोज़िशन नहीं",
 };

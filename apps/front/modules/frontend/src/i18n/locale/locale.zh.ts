@@ -1250,4 +1250,7 @@ export const LOCALE: Record<string, string> = {
   "A backtest has no live symbols": "回测没有实盘交易对",
   "No live symbols": "没有实盘交易对",
   "The engine runs no live symbols, so there is nothing to control": "引擎没有运行实盘交易对，无可控制的对象",
+  // Added for the ui2 frontend
+  "no open position — the run is waiting for a signal": "没有未平仓位 — 运行正在等待信号",
+  "no position": "无仓位",
 };

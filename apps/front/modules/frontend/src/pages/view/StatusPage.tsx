@@ -162,7 +162,7 @@ export const StatusPage = () => {
     );
 
     const detail = (data: StatusModel | null, row: IStatusRow) =>
-        data ? <StatusDetail key={row.id} row={row} data={data} symbolMap={symbolMap} /> : <Empty>{t("No status data")}</Empty>;
+        data ? <StatusDetail key={row.id} row={row} data={data} symbolMap={symbolMap} /> : <Empty>{`${row.symbol} · ${row.strategyName}: ${t("no open position — the run is waiting for a signal")}`}</Empty>;
 
     return (
         <div className={`page${isMobile ? "" : " page-fixed"}`}>

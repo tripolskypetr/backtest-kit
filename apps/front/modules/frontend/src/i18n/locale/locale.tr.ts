@@ -1250,4 +1250,7 @@ export const LOCALE: Record<string, string> = {
   "A backtest has no live symbols": "Backtest'te canlı sembol olmaz",
   "No live symbols": "Canlı sembol yok",
   "The engine runs no live symbols, so there is nothing to control": "Motor canlı sembol çalıştırmıyor, kontrol edilecek bir şey yok",
+  // Added for the ui2 frontend
+  "no open position — the run is waiting for a signal": "açık pozisyon yok — çalıştırma sinyal bekliyor",
+  "no position": "pozisyon yok",
 };

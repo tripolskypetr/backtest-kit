@@ -32,7 +32,8 @@ export const StatusList = ({ entries, selectedId, onSelect, symbolMap }: IStatus
         list.push(entry);
         groups.set(entry.row.strategyName, list);
     }
-    const pending = entries.filter((entry) => entry.row.status === "pending").length;
+    // `status_list` lists live runs; a run has an active signal only when `status_one` returned a record
+    const pending = entries.filter((entry) => entry.detail).length;
 
     const rows = Array.from(groups.entries()).map(([strategy, list]) => (
         <div key={strategy} style={{ display: "contents" }}>
@@ -63,13 +64,19 @@ export const StatusList = ({ entries, selectedId, onSelect, symbolMap }: IStatus
                     >
                         <SymbolCell symbol={row.symbol} meta={symbolMap?.[row.symbol]} to={signalsOf(row.symbol)} />
                         <span style={{ flex: 1 }} />
-                        {detail && <Chip tone={positionTone(detail.position)} mono>{detail.position.toUpperCase()}</Chip>}
-                        <span
-                            className={`mono tone-${detail && detail.pnlPercentage < 0 ? "loss" : "profit"}`}
-                            style={{ fontWeight: 600, fontSize: 12.5, minWidth: 56, textAlign: "right" }}
-                        >
-                            {detail ? formatPercent(detail.pnlPercentage) : "—"}
-                        </span>
+                        {detail ? (
+                            <>
+                                <Chip tone={positionTone(detail.position)} mono>{detail.position.toUpperCase()}</Chip>
+                                <span
+                                    className={`mono tone-${detail.pnlPercentage < 0 ? "loss" : "profit"}`}
+                                    style={{ fontWeight: 600, fontSize: 12.5, minWidth: 56, textAlign: "right" }}
+                                >
+                                    {formatPercent(detail.pnlPercentage)}
+                                </span>
+                            </>
+                        ) : (
+                            <Chip tone="muted">{t("no position")}</Chip>
+                        )}
                     </div>
                 );
             })}
@@ -94,7 +101,7 @@ export const StatusList = ({ entries, selectedId, onSelect, symbolMap }: IStatus
         <div className="card" style={{ flex: "0 1 300px", minWidth: 260, display: "flex", flexDirection: "column", padding: "6px 0 8px" }}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "8px 14px 6px" }}>
                 <span style={{ fontSize: 13, fontWeight: 600 }}>{t("Active signals")}</span>
-                <span className="mono" style={{ fontSize: 12, color: "var(--text-3)" }}>{entries.length}</span>
+                <span className="mono" style={{ fontSize: 12, color: "var(--text-3)" }}>{pending} {t("of")} {entries.length}</span>
             </div>
             {entries.length ? rows : <Empty>{t("No active signals")}</Empty>}
         </div>
