@@ -290,6 +290,12 @@ button {
     background: var(--raised);
 }
 
+/* Symbol cell that links out of a row which has its own click (Dashboard › Signals) */
+.link-cell:hover,
+.link-cell:focus-visible {
+    color: var(--accent);
+}
+
 /* Navigation */
 
 .nav {

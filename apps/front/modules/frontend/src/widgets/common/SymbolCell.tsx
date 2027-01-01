@@ -1,4 +1,5 @@
 import type { ISymbolData } from "../../lib/services/global/SymbolGlobalService";
+import { AppLink } from "../../app/AppLink";
 
 interface ISymbolCellProps {
     symbol: string;
@@ -6,6 +7,8 @@ interface ISymbolCellProps {
     /** Only the round icon */
     iconOnly?: boolean;
     size?: number;
+    /** Route the cell links to (Portfolio Overview filtered by the symbol); the click stays inside the cell */
+    to?: string;
 }
 
 const FALLBACK_COLORS = ["#F5A524", "#7C8CFF", "#3DDC97", "#5AA9FF", "#FF7B7B", "#A3ACBF"];
@@ -19,7 +22,7 @@ const hashColor = (symbol: string) => {
 };
 
 /** Round coin icon (`icon` of the symbol map, served by the backend) with display name and mono ticker */
-export const SymbolCell = ({ symbol, meta, iconOnly = false, size = 24 }: ISymbolCellProps) => {
+export const SymbolCell = ({ symbol, meta, iconOnly = false, size = 24, to }: ISymbolCellProps) => {
     const icon = meta?.icon ? (
         <img
             src={meta.icon}
@@ -50,15 +53,26 @@ export const SymbolCell = ({ symbol, meta, iconOnly = false, size = 24 }: ISymbo
     if (iconOnly) {
         return icon;
     }
+    const names = (
+        <span style={{ display: "flex", flexDirection: "column", lineHeight: 1.2, minWidth: 0 }}>
+            <span style={{ fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                {meta?.displayName || symbol}
+            </span>
+            <span className="mono" style={{ fontSize: 11, color: "var(--text-3)" }}>{symbol}</span>
+        </span>
+    );
+    if (to) {
+        return (
+            <AppLink to={to} className="link-cell" onClick={(event) => event.stopPropagation()} style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0, color: "inherit", textDecoration: "none" }}>
+                {icon}
+                {names}
+            </AppLink>
+        );
+    }
     return (
         <span style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
             {icon}
-            <span style={{ display: "flex", flexDirection: "column", lineHeight: 1.2, minWidth: 0 }}>
-                <span style={{ fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                    {meta?.displayName || symbol}
-                </span>
-                <span className="mono" style={{ fontSize: 11, color: "var(--text-3)" }}>{symbol}</span>
-            </span>
+            {names}
         </span>
     );
 };

@@ -47,6 +47,9 @@ const Stat = ({ color, label, value, small = false, last = false }: { color: str
     </div>
 );
 
+/** Portfolio Overview › Signals filtered to one symbol */
+const signalsOf = (symbol: string) => `/overview/signals?symbol=${encodeURIComponent(symbol)}`;
+
 /** PNL Performance: KPIs of the last days, success ring, trades per day, success rate by symbol and the signals table — all from `storage_list/<mode>` */
 export const DashboardPage = () => {
     const isMobile = useIsMobile();
@@ -116,7 +119,7 @@ export const DashboardPage = () => {
             const won = rate.total ? Math.round((rate.won / rate.total) * 100) : 0;
             const lost = rate.total ? 100 - won : 0;
             return (
-                <AppLink key={rate.symbol} to={`/overview/signals?symbol=${encodeURIComponent(rate.symbol)}`} className="link-row" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                <AppLink key={rate.symbol} to={signalsOf(rate.symbol)} className="link-row" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
                         <SymbolCell symbol={rate.symbol} meta={symbolMap?.[rate.symbol]} />
                         <span className="mono" style={{ fontSize: 12, color: "var(--text-2)", whiteSpace: "nowrap" }}>
@@ -136,7 +139,7 @@ export const DashboardPage = () => {
         return (
             <tr key={item.id} className="clickable" onClick={() => ioc.modalService.pickSignal(item.id)}>
                 <td>
-                    <SymbolCell symbol={item.symbol} meta={symbolMap?.[item.symbol]} />
+                    <SymbolCell symbol={item.symbol} meta={symbolMap?.[item.symbol]} to={signalsOf(item.symbol)} />
                 </td>
                 <td>
                     <Chip tone={positionTone(item.position)} mono>{item.position.toUpperCase()}</Chip>
@@ -237,13 +240,15 @@ export const DashboardPage = () => {
                 {latest.map((item) => {
                     const pnl = getPnl(item);
                     return (
-                        <button
+                        <div
                             key={item.id}
-                            type="button"
+                            role="button"
+                            tabIndex={0}
                             onClick={() => ioc.modalService.pickSignal(item.id)}
-                            style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", minHeight: 56, color: "var(--text)", borderBottom: "1px solid var(--border-row)", background: "transparent", border: 0, borderBottomWidth: 1, borderBottomStyle: "solid", borderBottomColor: "var(--border-row)", cursor: "pointer", textAlign: "left", fontFamily: "inherit", width: "100%" }}
+                            onKeyDown={(event) => event.key === "Enter" && ioc.modalService.pickSignal(item.id)}
+                            style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", minHeight: 56, color: "var(--text)", borderBottom: "1px solid var(--border-row)", cursor: "pointer", textAlign: "left", width: "100%", boxSizing: "border-box" }}
                         >
-                            <SymbolCell symbol={item.symbol} meta={symbolMap?.[item.symbol]} />
+                            <SymbolCell symbol={item.symbol} meta={symbolMap?.[item.symbol]} to={signalsOf(item.symbol)} />
                             <span style={{ flex: 1 }} />
                             <span style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 3 }}>
                                 {pnl ? (
@@ -259,7 +264,7 @@ export const DashboardPage = () => {
                                 </span>
                             </span>
                             <Chip tone={positionTone(item.position)} mono>{item.position.toUpperCase()}</Chip>
-                        </button>
+                        </div>
                     );
                 })}
                 {!total && <Empty>{t("No signals")}</Empty>}
