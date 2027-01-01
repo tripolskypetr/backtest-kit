@@ -52,8 +52,8 @@ const COLORS = {
 const NO_LEVELS: ICandleLevel[] = [];
 const NO_MARKERS: ICandleMarker[] = [];
 
-/** Room a marker label needs on each side of its bar (`Entry · DCA 1` at 11 px) */
-const LABEL_PX = 64;
+/** Room a marker label needs on each side of its bar: merged labels like `Dividend 0.00012 · Exit +1.67%` reach ~190 px */
+const LABEL_PX = 96;
 
 /**
  * Candles on lightweight-charts with TP / Entry / SL lines and event markers, in the design colours.
@@ -74,6 +74,10 @@ export const CandleChart = ({ candles, levels = NO_LEVELS, markers = NO_MARKERS,
     focusRef.current = { focus, padBars, markers };
     const onVisibleCountRef = useRef(onVisibleCount);
     onVisibleCountRef.current = onVisibleCount;
+    const markersRef = useRef(markers);
+    markersRef.current = markers;
+    /** Bars within which same-side markers were last merged; 0 = nothing applied yet */
+    const mergeBarsRef = useRef(0);
 
     /** Index of the candle a timestamp falls into: the last one at or before it (candles are sorted), the first when it is earlier than all */
     const indexAt = (list: ICandleData[], timestamp: number): number => {
@@ -117,6 +121,66 @@ export const CandleChart = ({ candles, levels = NO_LEVELS, markers = NO_MARKERS,
             return;
         }
         chart.timeScale().fitContent();
+    };
+
+    /**
+     * Draws the markers merged by proximity: same-side events closer than a label width at the
+     * current bar spacing (same candle, the next one, or a dozen bars on a dense 1m chart) become one
+     * marker with a joined label, because lightweight-charts would stack them over each other's text.
+     * Re-run after every zoom, since the merge distance in bars follows the bar spacing.
+     */
+    const applyMarkers = (force = false) => {
+        const chart = chartRef.current;
+        const series = seriesRef.current;
+        const list = candlesRef.current;
+        const marks = markersRef.current;
+        if (!chart || !series) {
+            return;
+        }
+        if (!marks.length || !list.length) {
+            mergeBarsRef.current = 0;
+            series.setMarkers([]);
+            return;
+        }
+        // The real spacing comes from the visible range: `options().barSpacing` is the initial option, zooming leaves it untouched
+        const range = chart.timeScale().getVisibleLogicalRange();
+        const scaleWidth = Math.max(1, (containerRef.current?.clientWidth || 0) - chart.priceScale("right").width());
+        const barSpacing = range && range.to > range.from ? scaleWidth / (range.to - range.from) : 6;
+        // Two labels centred on their bars overlap while the bars are closer than a label width
+        const mergeBars = Math.max(1, Math.ceil((2 * LABEL_PX) / barSpacing));
+        if (!force && mergeBars === mergeBarsRef.current) {
+            return;
+        }
+        mergeBarsRef.current = mergeBars;
+        const first = list[0].timestamp;
+        const last = list[list.length - 1].timestamp;
+        const step = list.length > 1 ? list[1].timestamp - list[0].timestamp : 0;
+        // The candle a timestamp falls into (candles are sorted): markers are keyed by it, as the chart draws them
+        const barOf = (timestamp: number): number => {
+            let low = 0;
+            let high = list.length - 1;
+            while (low < high) {
+                const middle = (low + high + 1) >> 1;
+                if (list[middle].timestamp <= timestamp) {
+                    low = middle;
+                } else {
+                    high = middle - 1;
+                }
+            }
+            return list[low].timestamp;
+        };
+        const inRange = marks.filter((item) => item.timestamp >= first && item.timestamp <= last).sort((a, b) => a.timestamp - b.timestamp);
+        const merged: (SeriesMarker<Time> & { bar: number })[] = [];
+        for (const marker of inRange) {
+            const bar = barOf(marker.timestamp);
+            const previous = [...merged].reverse().find((item) => item.position === marker.position);
+            if (previous && bar - previous.bar <= step * mergeBars) {
+                previous.text = [previous.text, marker.text].filter(Boolean).join(" · ");
+                continue;
+            }
+            merged.push({ bar, time: toTime(bar), position: marker.position, shape: marker.shape, color: marker.color, text: marker.text });
+        }
+        series.setMarkers(merged.map(({ bar: _bar, ...marker }) => marker).sort((a, b) => Number(a.time) - Number(b.time)));
     };
 
     // Mount: chart, series, resize observer, visible-range subscription
@@ -191,6 +255,8 @@ export const CandleChart = ({ candles, levels = NO_LEVELS, markers = NO_MARKERS,
         seriesRef.current = series;
 
         const reportVisible = (range: LogicalRange | null) => {
+            // A new zoom changes the bar spacing, so the marker merge distance may change with it
+            applyMarkers();
             if (!range || !onVisibleCountRef.current) {
                 return;
             }
@@ -280,47 +346,8 @@ export const CandleChart = ({ candles, levels = NO_LEVELS, markers = NO_MARKERS,
     }, [levels]);
 
     useEffect(() => {
-        const series = seriesRef.current;
-        if (!series) {
-            return;
-        }
-        if (!markers.length || !candles.length) {
-            series.setMarkers([]);
-            return;
-        }
-        const first = candles[0].timestamp;
-        const last = candles[candles.length - 1].timestamp;
-        const step = candles.length > 1 ? candles[1].timestamp - candles[0].timestamp : 0;
-        // Events that land on the same candle and side (Entry + DCA on a 1h bar, Exit + partial on 1d)
-        // become one marker with a joined label: stacked markers would overlap each other's text
-        // The candle a timestamp falls into (candles are sorted): markers are keyed by it, as the chart draws them
-        const barOf = (timestamp: number): number => {
-            let low = 0;
-            let high = candles.length - 1;
-            while (low < high) {
-                const middle = (low + high + 1) >> 1;
-                if (candles[middle].timestamp <= timestamp) {
-                    low = middle;
-                } else {
-                    high = middle - 1;
-                }
-            }
-            return candles[low].timestamp;
-        };
-        // Same side on the same or the neighbouring candle joins the previous marker: a marker drawn
-        // one bar later would sit on top of the earlier label
-        const inRange = markers.filter((item) => item.timestamp >= first && item.timestamp <= last).sort((a, b) => a.timestamp - b.timestamp);
-        const merged: (SeriesMarker<Time> & { bar: number })[] = [];
-        for (const marker of inRange) {
-            const bar = barOf(marker.timestamp);
-            const previous = [...merged].reverse().find((item) => item.position === marker.position);
-            if (previous && bar - previous.bar <= step) {
-                previous.text = [previous.text, marker.text].filter(Boolean).join(" · ");
-                continue;
-            }
-            merged.push({ bar, time: toTime(bar), position: marker.position, shape: marker.shape, color: marker.color, text: marker.text });
-        }
-        series.setMarkers(merged.map(({ bar: _bar, ...marker }) => marker).sort((a, b) => Number(a.time) - Number(b.time)));
+        applyMarkers(true);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [markers, candles]);
 
     return <div ref={containerRef} style={fill ? { width: "100%", flex: 1, minHeight: 0, borderRadius: 8, overflow: "hidden" } : { width: "100%", height, borderRadius: 8, overflow: "hidden" }} />;
