@@ -9,7 +9,9 @@ const BEFORE_EXIT_FN = singleshot(async () => {
   process.off("SIGINT", BEFORE_EXIT_FN);
   notifyShutdown();
   notifyKill();
-  cli.frontendProviderService.disable();
+  // each dashboard service knows whether it was started; disable() is a no-op otherwise
+  cli.frontendModernProviderService.disable();
+  cli.frontendClassicProviderService.disable();
 });
 
 export const listenGracefulShutdown = singleshot(() => {
@@ -21,7 +23,8 @@ export const main = async () => {
     return;
   }
   const { values } = getArgs();
-  if (!values.ui) {
+  // --ui is the modern dashboard, --uiClassic and --pine the classic one
+  if (!values.ui && !values.uiClassic && !values.pine) {
     return;
   }
   listenGracefulShutdown();

@@ -1,6 +1,6 @@
 import { BehaviorSubject, singleshot, sleep } from "functools-kit";
 import { holdShutdown } from "backtest-kit";
-import { serve, lib } from "@backtest-kit/ui";
+import { serve, lib } from "@backtest-kit/ui2";
 import { inject } from "../../../lib/core/di";
 import LoggerService from "../base/LoggerService";
 import TYPES from "../../../lib/core/types";
@@ -14,7 +14,7 @@ import { SymbolConfig } from "../../../model/Config.model";
 const READY_SUBJECT = new BehaviorSubject<true>();
 const MAX_WAIT_TIME = 5_000;
 
-const GET_SYMBOL_EXPORTS_FN = async (self: FrontendProviderService) => {
+const GET_SYMBOL_EXPORTS_FN = async (self: FrontendModernProviderService) => {
   const exports = await self.configConnectionService.loadConfig("symbol.config");
   if (!exports) {
     return null;
@@ -24,10 +24,10 @@ const GET_SYMBOL_EXPORTS_FN = async (self: FrontendProviderService) => {
     : exports;
 };
 
-const GET_SYMBOL_CONFIG_FN = async (self: FrontendProviderService): Promise<SymbolConfig[]> => {
+const GET_SYMBOL_CONFIG_FN = async (self: FrontendModernProviderService): Promise<SymbolConfig[]> => {
   const config = await GET_SYMBOL_EXPORTS_FN(self);
   if (!config) {
-    throw new Error("FrontendProviderService getSymbolConfig `symbol.config` is not found");
+    throw new Error("FrontendModernProviderService getSymbolConfig `symbol.config` is not found");
   }
   if (Array.isArray(config)) {
     return config;
@@ -35,7 +35,7 @@ const GET_SYMBOL_CONFIG_FN = async (self: FrontendProviderService): Promise<Symb
   if ("symbol_list" in config) {
     return config.symbol_list;
   }
-  throw new Error("FrontendProviderService getSymbolConfig `symbol.config` is not found");
+  throw new Error("FrontendModernProviderService getSymbolConfig `symbol.config` is not found");
 };
 
 const MAP_SYMBOL_CONFIG_FN = (config: SymbolConfig[]) => {
@@ -65,7 +65,7 @@ const MAP_SYMBOL_CONFIG_FN = (config: SymbolConfig[]) => {
   return symbolList;
 };
 
-const CREATE_LISTEN_FN = (self: FrontendProviderService) => async () => {
+const CREATE_LISTEN_FN = (self: FrontendModernProviderService) => async () => {
   const promise = READY_SUBJECT.toPromise();
   self.enable();
   if (READY_SUBJECT.data) {
@@ -77,18 +77,19 @@ const CREATE_LISTEN_FN = (self: FrontendProviderService) => async () => {
   ]);
 };
 
-export class FrontendProviderService {
+/** The redesigned dashboard (`@backtest-kit/ui2`): what `--ui` starts next to a backtest, paper or live run */
+export class FrontendModernProviderService {
   readonly loggerService = inject<LoggerService>(TYPES.loggerService);
   readonly resolveService = inject<ResolveService>(TYPES.resolveService);
 
   readonly configConnectionService = inject<ConfigConnectionService>(TYPES.configConnectionService);
 
   public enable = singleshot(() => {
-    this.loggerService.log("frontendProviderService enable");
+    this.loggerService.log("frontendModernProviderService enable");
     const { CC_WWWROOT_HOST, CC_WWWROOT_PORT } = getEnv();
     // the UI reads candles and reports from the database after the runs are over: the process keeps
     // serving and the shutdown (database clients closing) waits until disable() lets go
-    const release = holdShutdown("frontend provider");
+    const release = holdShutdown("frontend modern provider");
     let unServer: Function;
 
     const init = async () => {
@@ -116,7 +117,7 @@ export class FrontendProviderService {
   });
 
   public disable = () => {
-    this.loggerService.log("frontendProviderService disable");
+    this.loggerService.log("frontendModernProviderService disable");
     if (this.enable.hasValue()) {
       const lastSubscription = this.enable();
       lastSubscription();
@@ -124,7 +125,7 @@ export class FrontendProviderService {
   };
 
   public connect = singleshot(async () => {
-    this.loggerService.log("frontendProviderService connect");
+    this.loggerService.log("frontendModernProviderService connect");
     if (!getArgs().values.ui) {
       return;
     }
@@ -134,4 +135,4 @@ export class FrontendProviderService {
   });
 }
 
-export default FrontendProviderService;
+export default FrontendModernProviderService;

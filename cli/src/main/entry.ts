@@ -186,7 +186,8 @@ export const main = async () => {
     Setup.enable();
   }
 
-  cli.frontendProviderService.connect();
+  cli.frontendModernProviderService.connect();
+  cli.frontendClassicProviderService.connect();
   cli.telegramProviderService.connect();
 
   const cwd = process.cwd();

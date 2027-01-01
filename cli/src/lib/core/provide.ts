@@ -8,7 +8,8 @@ import BacktestMainService from "../services/main/BacktestMainService";
 import WalkerMainService from "../services/main/WalkerMainService";
 import LiveMainService from "../services/main/LiveMainService";
 import PaperMainService from "../services/main/PaperMainService";
-import FrontendProviderService from "../services/provider/FrontendProviderService";
+import FrontendModernProviderService from "../services/provider/FrontendModernProviderService";
+import FrontendClassicProviderService from "../services/provider/FrontendClassicProviderService";
 import TelegramProviderService from "../services/provider/TelegramProviderService";
 import { provide } from "./di";
 import TYPES from "./types";
@@ -66,7 +67,8 @@ import ConfigService from "../services/core/ConfigService";
 
 {
     provide(TYPES.telegramProviderService, () => new TelegramProviderService());
-    provide(TYPES.frontendProviderService, () => new FrontendProviderService());
+    provide(TYPES.frontendModernProviderService, () => new FrontendModernProviderService());
+    provide(TYPES.frontendClassicProviderService, () => new FrontendClassicProviderService());
 }
 
 {

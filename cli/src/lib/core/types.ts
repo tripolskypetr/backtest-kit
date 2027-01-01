@@ -39,7 +39,8 @@ const schemaServices = {
 }
 
 const providerServices = {
-    frontendProviderService: Symbol('frontendProviderService'),
+    frontendModernProviderService: Symbol('frontendModernProviderService'),
+    frontendClassicProviderService: Symbol('frontendClassicProviderService'),
     telegramProviderService: Symbol('telegramProviderService'),
 }
 

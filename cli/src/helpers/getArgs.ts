@@ -64,6 +64,10 @@ export const getArgs = singleshot(() => {
         type: "boolean",
         default: false,
       },
+      uiClassic: {
+        type: "boolean",
+        default: false,
+      },
       telegram: {
         type: "boolean",
         default: false,

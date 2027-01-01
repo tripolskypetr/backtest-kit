@@ -15,7 +15,8 @@ import TYPES from "../../../lib/core/types";
 import ExchangeSchemaService from "../schema/ExchangeSchemaService";
 import FrameSchemaService from "../schema/FrameSchemaService";
 import ResolveService from "../core/ResolveService";
-import FrontendProviderService from "../provider/FrontendProviderService";
+import FrontendModernProviderService from "../provider/FrontendModernProviderService";
+import FrontendClassicProviderService from "../provider/FrontendClassicProviderService";
 import TelegramProviderService from "../provider/TelegramProviderService";
 import CacheLogicService from "../logic/CacheLogicService";
 import notifyFinish from "../../../utils/notifyFinish";
@@ -57,8 +58,11 @@ export class BacktestMainService {
     TYPES.cacheLogicService,
   );
 
-  private frontendProviderService = inject<FrontendProviderService>(
-    TYPES.frontendProviderService,
+  private frontendModernProviderService = inject<FrontendModernProviderService>(
+    TYPES.frontendModernProviderService,
+  );
+  private frontendClassicProviderService = inject<FrontendClassicProviderService>(
+    TYPES.frontendClassicProviderService,
   );
   private telegramProviderService = inject<TelegramProviderService>(
     TYPES.telegramProviderService,
@@ -89,7 +93,8 @@ export class BacktestMainService {
       }
 
       {
-        this.frontendProviderService.connect();
+        this.frontendModernProviderService.connect();
+        this.frontendClassicProviderService.connect();
         this.telegramProviderService.connect();
       }
 

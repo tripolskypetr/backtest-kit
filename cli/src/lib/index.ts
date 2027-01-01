@@ -11,7 +11,8 @@ import FrameSchemaService from "./services/schema/FrameSchemaService";
 import ResolveService from "./services/core/ResolveService";
 import ErrorService from "./services/base/ErrorService";
 import SymbolSchemaService from "./services/schema/SymbolSchemaService";
-import FrontendProviderService from "./services/provider/FrontendProviderService";
+import FrontendModernProviderService from "./services/provider/FrontendModernProviderService";
+import FrontendClassicProviderService from "./services/provider/FrontendClassicProviderService";
 import TelegramProviderService from "./services/provider/TelegramProviderService";
 import CacheLogicService from "./services/logic/CacheLogicService";
 import TelegramApiService from "./services/api/TelegramApiService";
@@ -66,7 +67,8 @@ const schemaServices = {
 }
 
 const providerServices = {
-  frontendProviderService: inject<FrontendProviderService>(TYPES.frontendProviderService),
+  frontendModernProviderService: inject<FrontendModernProviderService>(TYPES.frontendModernProviderService),
+  frontendClassicProviderService: inject<FrontendClassicProviderService>(TYPES.frontendClassicProviderService),
   telegramProviderService: inject<TelegramProviderService>(TYPES.telegramProviderService),
 }
 

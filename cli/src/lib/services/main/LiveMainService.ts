@@ -11,7 +11,8 @@ import LoggerService from "../base/LoggerService";
 import TYPES from "../../../lib/core/types";
 import ExchangeSchemaService from "../schema/ExchangeSchemaService";
 import ResolveService from "../core/ResolveService";
-import FrontendProviderService from "../provider/FrontendProviderService";
+import FrontendModernProviderService from "../provider/FrontendModernProviderService";
+import FrontendClassicProviderService from "../provider/FrontendClassicProviderService";
 import TelegramProviderService from "../provider/TelegramProviderService";
 import notifyFinish from "../../../utils/notifyFinish";
 import SymbolSchemaService from "../schema/SymbolSchemaService";
@@ -34,8 +35,11 @@ export class LiveMainService {
     TYPES.symbolSchemaService,
   );
 
-  private frontendProviderService = inject<FrontendProviderService>(
-    TYPES.frontendProviderService,
+  private frontendModernProviderService = inject<FrontendModernProviderService>(
+    TYPES.frontendModernProviderService,
+  );
+  private frontendClassicProviderService = inject<FrontendClassicProviderService>(
+    TYPES.frontendClassicProviderService,
   );
   private telegramProviderService = inject<TelegramProviderService>(
     TYPES.telegramProviderService,
@@ -61,7 +65,8 @@ export class LiveMainService {
     }
 
     {
-      this.frontendProviderService.connect();
+      this.frontendModernProviderService.connect();
+      this.frontendClassicProviderService.connect();
       this.telegramProviderService.connect();
     }
 

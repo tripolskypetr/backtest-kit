@@ -38,6 +38,7 @@ Backtest flags:
   --noFlush                Skip removing report/log/markdown/agent folders before backtest run
   --verbose                Log every candle fetch to stdout
   --ui                     Start web dashboard at http://localhost:60050
+  --uiClassic              Start the classic web dashboard instead (@backtest-kit/ui)
   --telegram               Send trade notifications to Telegram
 
 Walker flags (--walker):
@@ -67,6 +68,7 @@ Paper / Live flags:
   --exchange  <string>   Exchange name (default: first registered)
   --verbose              Log every candle fetch to stdout
   --ui                   Start web dashboard
+  --uiClassic            Start the classic web dashboard (@backtest-kit/ui)
   --telegram             Send Telegram notifications
 
 Main flags (--main):

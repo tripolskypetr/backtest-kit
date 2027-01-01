@@ -30,7 +30,8 @@ declare class PaperMainService {
     private configService;
     private exchangeSchemaService;
     private symbolSchemaService;
-    private frontendProviderService;
+    private frontendModernProviderService;
+    private frontendClassicProviderService;
     private telegramProviderService;
     private moduleConnectionService;
     run: ((payload: {
@@ -55,7 +56,8 @@ declare class LiveMainService {
     private configService;
     private exchangeSchemaService;
     private symbolSchemaService;
-    private frontendProviderService;
+    private frontendModernProviderService;
+    private frontendClassicProviderService;
     private telegramProviderService;
     private moduleConnectionService;
     run: ((payload: {
@@ -82,7 +84,8 @@ declare class BacktestMainService {
     private frameSchemaService;
     private symbolSchemaService;
     private cacheLogicService;
-    private frontendProviderService;
+    private frontendModernProviderService;
+    private frontendClassicProviderService;
     private telegramProviderService;
     private moduleConnectionService;
     run: ((payload: {
@@ -243,7 +246,18 @@ declare class ConfigConnectionService {
     loadConfig: ((fileName: string) => Promise<any>) & functools_kit.IClearableMemoize<string> & functools_kit.IControlMemoize<string, Promise<any>>;
 }
 
-declare class FrontendProviderService {
+/** The redesigned dashboard (`@backtest-kit/ui2`): what `--ui` starts next to a backtest, paper or live run */
+declare class FrontendModernProviderService {
+    readonly loggerService: LoggerService;
+    readonly resolveService: ResolveService;
+    readonly configConnectionService: ConfigConnectionService;
+    enable: (() => () => void) & functools_kit.ISingleshotClearable<() => () => void>;
+    disable: () => void;
+    connect: (() => Promise<() => void>) & functools_kit.ISingleshotClearable<() => Promise<() => void>>;
+}
+
+/** The classic dashboard (`@backtest-kit/ui`, the Windows XP look with the Pine Script tooling): what `--pine` starts */
+declare class FrontendClassicProviderService {
     readonly loggerService: LoggerService;
     readonly resolveService: ResolveService;
     readonly configConnectionService: ConfigConnectionService;
@@ -414,7 +428,8 @@ declare class ConfigService {
 declare const cli: {
     telegramTemplateService: TelegramTemplateService;
     telegramWebService: TelegramWebService;
-    frontendProviderService: FrontendProviderService;
+    frontendModernProviderService: FrontendModernProviderService;
+    frontendClassicProviderService: FrontendClassicProviderService;
     telegramProviderService: TelegramProviderService;
     exchangeSchemaService: ExchangeSchemaService;
     symbolSchemaService: SymbolSchemaService;

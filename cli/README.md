@@ -829,7 +829,7 @@ Methods → event types: `getOpenedMarkdown`/`getClosedMarkdown`/`getScheduledMa
 
 ### Web dashboard (`--ui`)
 
-Starts the `@backtest-kit/ui` server at `http://localhost:60050` (host/port via `CC_WWWROOT_HOST` / `CC_WWWROOT_PORT`). Restrict the symbol list with `symbol.config` and notification categories with `notification.config` (above).
+Starts the `@backtest-kit/ui2` server (the redesigned dashboard) at `http://localhost:60050` (host/port via `CC_WWWROOT_HOST` / `CC_WWWROOT_PORT`). `--uiClassic` starts the classic `@backtest-kit/ui` edition instead; `--pine` uses the classic one as well. Restrict the symbol list with `symbol.config` and notification categories with `notification.config` (above).
 
 ### Telegram (`--telegram`)
 
