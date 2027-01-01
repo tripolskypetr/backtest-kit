@@ -1246,4 +1246,8 @@ export const LOCALE: Record<string, string> = {
   // Added for the ui2 frontend
   "No active signals — open one from Manual control": "Sin señales activas — abra una desde el control manual",
   "No pending position for this symbol": "No hay posición pendiente para este símbolo",
+  // Added for the ui2 frontend
+  "A backtest has no live symbols": "Un backtest no tiene símbolos en vivo",
+  "No live symbols": "Sin símbolos en vivo",
+  "The engine runs no live symbols, so there is nothing to control": "El motor no opera símbolos en vivo, no hay nada que controlar",
 };

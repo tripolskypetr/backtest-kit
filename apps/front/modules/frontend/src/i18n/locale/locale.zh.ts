@@ -1246,4 +1246,8 @@ export const LOCALE: Record<string, string> = {
   // Added for the ui2 frontend
   "No active signals — open one from Manual control": "没有活跃信号 — 可在手动控制中开仓",
   "No pending position for this symbol": "该交易对没有待处理仓位",
+  // Added for the ui2 frontend
+  "A backtest has no live symbols": "回测没有实盘交易对",
+  "No live symbols": "没有实盘交易对",
+  "The engine runs no live symbols, so there is nothing to control": "引擎没有运行实盘交易对，无可控制的对象",
 };

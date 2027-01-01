@@ -1246,4 +1246,8 @@ export const LOCALE: Record<string, string> = {
   // Added for the ui2 frontend
   "No active signals — open one from Manual control": "कोई सक्रिय सिग्नल नहीं — मैनुअल नियंत्रण से पोज़िशन खोलें",
   "No pending position for this symbol": "इस सिंबल के लिए कोई लंबित पोज़िशन नहीं",
+  // Added for the ui2 frontend
+  "A backtest has no live symbols": "बैकटेस्ट में लाइव सिंबल नहीं होते",
+  "No live symbols": "कोई लाइव सिंबल नहीं",
+  "The engine runs no live symbols, so there is nothing to control": "इंजन कोई लाइव सिंबल नहीं चला रहा, नियंत्रित करने को कुछ नहीं",
 };

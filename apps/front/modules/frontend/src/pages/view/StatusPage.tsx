@@ -36,7 +36,11 @@ export const StatusPage = () => {
     const isControl = pathname === "/status/control" || pathname.startsWith("/status/control/");
     const { data: symbolMap } = useSymbolMap();
     const { data: runtime } = useRuntimeInfo();
-    const { data: symbols } = useAsync<string[]>(() => ioc.symbolGlobalService.getSymbolList());
+    // Symbols the live engine runs (`global/live_list`): the only ones the control routes have a target for
+    const { data: symbols } = useAsync<string[]>(async () => {
+        const runs = await ioc.liveGlobalService.list();
+        return Array.from(new Set(runs.map((run) => run.symbol)));
+    });
     // Only the empty-state wording depends on the engine mode: a backtest writes no pending positions
     const liveEngine = runtime ? !runtime.backtest : false;
 
@@ -46,25 +50,40 @@ export const StatusPage = () => {
         return rows.map((row, index) => ({ row, detail: details[index] }));
     });
 
+    // Exactly the position the URL names; `/status` without an id means the first one
     const selected = useMemo(() => {
         if (!entries?.length) {
             return null;
         }
-        return entries.find((entry) => entry.row.id === id) || entries[0];
+        if (!id) {
+            return entries[0];
+        }
+        return entries.find((entry) => entry.row.id === id) || null;
     }, [entries, id]);
 
-    // `/status` lands on the first signal so the URL always names the selection
+    // The URL always names the selection: `/status` lands on the first signal, an unknown id goes back to `/status`
     useEffect(() => {
-        if (selected && !id && !isControl) {
-            ioc.routerService.replace(`/status/${selected.row.id}`);
+        if (isControl || !entries?.length) {
+            return;
         }
-    }, [selected, id, isControl]);
+        if (!id) {
+            ioc.routerService.replace(`/status/${entries[0].row.id}`);
+        } else if (!selected) {
+            ioc.routerService.replace("/status");
+        }
+    }, [entries, id, selected, isControl]);
 
-    // The operator panel opens on the symbol of the URL, else of the selected position, else the first known symbol
-    const controlSymbol = symbolParam || selected?.row.symbol || symbols?.[0] || "";
+    // The operator panel acts on a live symbol only: the one of the URL or of the selected position when the engine runs it, else the first live one
+    const controlSymbol = useMemo(() => {
+        if (!symbols) {
+            return "";
+        }
+        const wanted = symbolParam || selected?.row.symbol;
+        return wanted && symbols.includes(wanted) ? wanted : symbols[0] || "";
+    }, [symbols, symbolParam, selected]);
 
     useEffect(() => {
-        if (isControl && !symbolParam && controlSymbol) {
+        if (isControl && controlSymbol && symbolParam !== controlSymbol) {
             ioc.routerService.replace(`/status/control/${controlSymbol}`);
         }
     }, [isControl, symbolParam, controlSymbol]);
@@ -78,6 +97,14 @@ export const StatusPage = () => {
     if (isControl) {
         if (!runtime || !symbols) {
             return <Spinner fill />;
+        }
+        if (!controlSymbol) {
+            return (
+                <div className="page">
+                    <TabbedPageHead title={t("Manual Control")} subtitle={t("The engine runs no live symbols, so there is nothing to control")} tabs={null} actions={null} />
+                    <Empty>{liveEngine ? t("No live symbols") : t("A backtest has no live symbols")}</Empty>
+                </div>
+            );
         }
         return (
             <ControlView
