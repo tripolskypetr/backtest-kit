@@ -1243,4 +1243,7 @@ export const LOCALE: Record<string, string> = {
   // Added for the ui2 frontend
   "Cancel note": "Nota de cancelamento",
   "Close note": "Nota de fechamento",
+  // Added for the ui2 frontend
+  "No active signals — open one from Manual control": "Sem sinais ativos — abra um pelo controle manual",
+  "No pending position for this symbol": "Não há posição pendente para este símbolo",
 };

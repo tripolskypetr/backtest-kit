@@ -1243,4 +1243,7 @@ export const LOCALE: Record<string, string> = {
   // Added for the ui2 frontend
   "Cancel note": "取消备注",
   "Close note": "平仓备注",
+  // Added for the ui2 frontend
+  "No active signals — open one from Manual control": "没有活跃信号 — 可在手动控制中开仓",
+  "No pending position for this symbol": "该交易对没有待处理仓位",
 };

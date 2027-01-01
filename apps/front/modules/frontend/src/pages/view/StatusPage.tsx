@@ -25,18 +25,19 @@ import { statusMarkdown } from "./status/statusMarkdown";
 
 /**
  * Pending Status: `status_list` grouped by strategy on the left, `status_one`
- * of the selected signal on the right; `/status/:id/control` opens the
- * operator panel of that signal.
+ * of the selected signal on the right. `/status/control/:symbol` is the
+ * operator panel: it needs no position, only a symbol — the `control_*`
+ * routes take the symbol and the engine's strategy context as parameters.
  */
 export const StatusPage = () => {
-    const { id } = useParams();
+    const { id, symbol: symbolParam } = useParams();
     const { pathname } = useLocation();
     const isMobile = useIsMobile();
-    const isControl = pathname.endsWith("/control");
+    const isControl = pathname === "/status/control" || pathname.startsWith("/status/control/");
     const { data: symbolMap } = useSymbolMap();
     const { data: runtime } = useRuntimeInfo();
-    // Only the empty-state wording depends on the engine mode: a backtest writes no pending positions.
-    // Manual control itself follows the data, like the original UI: any listed position can be controlled.
+    const { data: symbols } = useAsync<string[]>(() => ioc.symbolGlobalService.getSymbolList());
+    // Only the empty-state wording depends on the engine mode: a backtest writes no pending positions
     const liveEngine = runtime ? !runtime.backtest : false;
 
     const { data: entries, loading, error, reload } = useAsync<IStatusEntry[]>(async () => {
@@ -54,19 +55,42 @@ export const StatusPage = () => {
 
     // `/status` lands on the first signal so the URL always names the selection
     useEffect(() => {
-        if (selected && !id) {
+        if (selected && !id && !isControl) {
             ioc.routerService.replace(`/status/${selected.row.id}`);
         }
-    }, [selected, id]);
+    }, [selected, id, isControl]);
+
+    // The operator panel opens on the symbol of the URL, else of the selected position, else the first known symbol
+    const controlSymbol = symbolParam || selected?.row.symbol || symbols?.[0] || "";
+
+    useEffect(() => {
+        if (isControl && !symbolParam && controlSymbol) {
+            ioc.routerService.replace(`/status/control/${controlSymbol}`);
+        }
+    }, [isControl, symbolParam, controlSymbol]);
 
     const crumbTitle = selected ? `${selected.row.symbol} (${selected.row.strategyName})` : t("Status");
     usePageCrumbs(
         isControl ? t("Manual Control") : t("Pending Status"),
-        isControl ? [t("Main"), t("Status"), crumbTitle, t("Manual Control")] : [t("Main"), t("Status"), crumbTitle],
+        isControl ? [t("Main"), t("Status"), controlSymbol || "—", t("Manual Control")] : [t("Main"), t("Status"), crumbTitle],
     );
 
-    if (isControl && selected) {
-        return <ControlView row={selected.row} onBack={() => ioc.routerService.push(`/status/${selected.row.id}`)} />;
+    if (isControl) {
+        if (!runtime || !symbols) {
+            return <Spinner fill />;
+        }
+        return (
+            <ControlView
+                key={controlSymbol}
+                symbol={controlSymbol}
+                strategyName={runtime.context.strategyName}
+                exchangeName={runtime.context.exchangeName}
+                symbols={symbols}
+                symbolMap={symbolMap}
+                onSymbol={(next) => ioc.routerService.replace(`/status/control/${next}`)}
+                onBack={() => ioc.routerService.push(selected ? `/status/${selected.row.id}` : "/status")}
+            />
+        );
     }
 
     const handleSelect = (row: IStatusRow) => ioc.routerService.push(`/status/${row.id}`);
@@ -92,8 +116,7 @@ export const StatusPage = () => {
             <button
                 className="btn p"
                 type="button"
-                disabled={!selected}
-                onClick={() => selected && ioc.routerService.push(`/status/${selected.row.id}/control`)}
+                onClick={() => ioc.routerService.push(selected ? `/status/control/${selected.row.symbol}` : "/status/control")}
                 style={isMobile ? { flex: 1, justifyContent: "center" } : undefined}
             >
                 <SlidersIcon />
@@ -129,7 +152,7 @@ export const StatusPage = () => {
                     <div className="page-columns">
                         <StatusList entries={entries} selectedId={selected?.row.id || null} onSelect={handleSelect} symbolMap={symbolMap} />
                         <div className="page-scroll" style={{ flex: "999 1 560px", minWidth: 0 }}>
-                            {selected ? detail(selected.detail, selected.row) : <Empty>{liveEngine ? t("No active signals") : t("A backtest has no pending positions")}</Empty>}
+                            {selected ? detail(selected.detail, selected.row) : <Empty>{liveEngine ? t("No active signals — open one from Manual control") : t("A backtest has no pending positions")}</Empty>}
                         </div>
                     </div>
                 )
