@@ -6,7 +6,7 @@
 
 > **Classic edition.** This package keeps the vanilla Windows XP design for traders who prefer the classic MetaTrader look. The redesigned dashboard is published as [`@backtest-kit/ui2`](https://www.npmjs.com/package/@backtest-kit/ui2) with the same backend and API.
 
-![screenshot](https://raw.githubusercontent.com/tripolskypetr/backtest-kit/HEAD/assets/screensshots/screenshot16.png)
+![screenshot](https://raw.githubusercontent.com/tripolskypetr/backtest-kit/HEAD/assets/screenshots/screenshot16.png)
 
 [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/tripolskypetr/backtest-kit)
 [![npm](https://img.shields.io/npm/v/@backtest-kit/ui.svg?style=flat-square)](https://npmjs.org/package/@backtest-kit/ui)
@@ -33,7 +33,7 @@ One call boots the server and serves the dashboard. Everything below describes *
 
 ## The shell
 
-![screenshot](https://raw.githubusercontent.com/tripolskypetr/backtest-kit/HEAD/assets/screensshots/screenshot19.png)
+![screenshot](https://raw.githubusercontent.com/tripolskypetr/backtest-kit/HEAD/assets/screenshots/screenshot19.png)
 
 Every page sits inside a common frame: a top **app bar** with the logo (click to toggle home), a horizontally-scrollable row of section tabs, a live **notification bell**, a fullscreen toggle, and a GitHub link. A thin **progress bar** under the app bar animates whenever a screen is loading data. Below the bar, most screens open with a **breadcrumb strip** (Main › Section › …) that doubles as the action bar — refresh, download, print, and mode-switch buttons live there.
 
@@ -47,7 +47,7 @@ The home screen (`/main`) is a **launchpad**: three labelled groups of large col
 
 ## Portfolio Overview — `/overview`
 
-![screenshot](https://raw.githubusercontent.com/tripolskypetr/backtest-kit/HEAD/assets/screensshots/screenshot1.png)
+![screenshot](https://raw.githubusercontent.com/tripolskypetr/backtest-kit/HEAD/assets/screenshots/screenshot1.png)
 
 Closed trading signals, grouped by symbol, split across **Backtest** and **Live** tabs at the top.
 
@@ -60,7 +60,7 @@ Each symbol gets a section of cards; every card is one closed signal showing pos
 
 ## PNL Performance (Dashboard) — `/dashboard` · `/dashboard/:mode`
 
-![screenshot](https://raw.githubusercontent.com/tripolskypetr/backtest-kit/HEAD/assets/screensshots/screenshot13.png)
+![screenshot](https://raw.githubusercontent.com/tripolskypetr/backtest-kit/HEAD/assets/screenshots/screenshot13.png)
 
 The KPI board. Aggregates trading performance **across all symbols** for the chosen mode.
 
@@ -81,7 +81,7 @@ The breadcrumb actions: **Download** (exports the raw signals as a timestamped J
 
 ## System Logs — `/logs`
 
-![screenshot](https://raw.githubusercontent.com/tripolskypetr/backtest-kit/HEAD/assets/screensshots/screenshot14.png)
+![screenshot](https://raw.githubusercontent.com/tripolskypetr/backtest-kit/HEAD/assets/screenshots/screenshot14.png)
 
 A virtualized, filterable feed of the engine's runtime log.
 
@@ -94,7 +94,7 @@ Each entry is a row with a **type badge** (Debug / Info / Warn / Log), the log *
 
 ## Notifications — `/notifications`
 
-![screenshot](https://raw.githubusercontent.com/tripolskypetr/backtest-kit/HEAD/assets/screensshots/screenshot46.png)
+![screenshot](https://raw.githubusercontent.com/tripolskypetr/backtest-kit/HEAD/assets/screenshots/screenshot46.png)
 
 The event feed for the entire signal lifecycle.
 
@@ -107,7 +107,7 @@ Color-coded cards, one per event — **opens, closes, schedules, errors** — ea
 
 ## Pending Status — `/status` → `/status/:id` → `/status/:id/control`
 
-![screenshot](https://raw.githubusercontent.com/tripolskypetr/backtest-kit/HEAD/assets/screensshots/screenshot18.png)
+![screenshot](https://raw.githubusercontent.com/tripolskypetr/backtest-kit/HEAD/assets/screenshots/screenshot18.png)
 
 A three-level drill-down for *live* positions: list → detail → manual control.
 
@@ -124,7 +124,7 @@ A three-level drill-down for *live* positions: list → detail → manual contro
 
 ## Markdown Reports — `/report`
 
-![screenshot](https://raw.githubusercontent.com/tripolskypetr/backtest-kit/HEAD/assets/screensshots/screenshot20.png)
+![screenshot](https://raw.githubusercontent.com/tripolskypetr/backtest-kit/HEAD/assets/screenshots/screenshot20.png)
 
 Rendered strategy-performance reports for Backtest and Live runs.
 
@@ -137,7 +137,7 @@ A grid of strategy buttons, **grouped by type and sorted by signal volume**; sel
 
 ## Price Charts — `/price_chart` → `/price_chart/:symbol` → `/price_chart/:symbol/:interval`
 
-![screenshot](https://raw.githubusercontent.com/tripolskypetr/backtest-kit/HEAD/assets/screensshots/screenshot33.png)
+![screenshot](https://raw.githubusercontent.com/tripolskypetr/backtest-kit/HEAD/assets/screenshots/screenshot33.png)
 
 Interactive candlesticks powered by TradingView Lightweight Charts.
 
@@ -150,7 +150,7 @@ You navigate **by symbol, then by interval** (1m / 15m / 1h) to view price histo
 
 ## Heatmap — `/heat`
 
-![screenshot](https://raw.githubusercontent.com/tripolskypetr/backtest-kit/HEAD/assets/screensshots/screenshot31.png)
+![screenshot](https://raw.githubusercontent.com/tripolskypetr/backtest-kit/HEAD/assets/screenshots/screenshot31.png)
 
 A color-coded performance matrix across every tracked symbol.
 
@@ -163,7 +163,7 @@ Cells are colored by performance; each shows **win rate, profit factor, Sharpe r
 
 ## Dump Explorer — `/dump` · `/dump/:search`
 
-![screenshot](https://raw.githubusercontent.com/tripolskypetr/backtest-kit/HEAD/assets/screensshots/screenshot12.png)
+![screenshot](https://raw.githubusercontent.com/tripolskypetr/backtest-kit/HEAD/assets/screenshots/screenshot12.png)
 
 A file browser for everything the engine wrote to disk.
 
@@ -176,7 +176,7 @@ A **tree-structured** browser of backtest output and artifact files. Icons mark 
 
 ## About & Setup — `/about` · `/about/setup`
 
-![screenshot](https://raw.githubusercontent.com/tripolskypetr/backtest-kit/HEAD/assets/screensshots/screenshot36.png)
+![screenshot](https://raw.githubusercontent.com/tripolskypetr/backtest-kit/HEAD/assets/screenshots/screenshot36.png)
 
 Framework information (`/about`) and a **Setup** view (`/about/setup`) showing the resolved configuration / environment of the running instance.
 
@@ -184,7 +184,7 @@ Framework information (`/about`) and a **Setup** view (`/about/setup`) showing t
 
 ## Widgets — the reusable pieces screens are built from
 
-![screenshot](https://raw.githubusercontent.com/tripolskypetr/backtest-kit/HEAD/assets/screensshots/screenshot8.png)
+![screenshot](https://raw.githubusercontent.com/tripolskypetr/backtest-kit/HEAD/assets/screenshots/screenshot8.png)
 
 <details>
 <summary>The building blocks</summary>
@@ -204,7 +204,7 @@ Shared chrome lives in `components/common/`: `AppHeader`, a `Markdown` renderer,
 
 ## The modal system — a window manager with navigation history
 
-![screenshot](https://raw.githubusercontent.com/tripolskypetr/backtest-kit/HEAD/assets/screensshots/screenshot26.png)
+![screenshot](https://raw.githubusercontent.com/tripolskypetr/backtest-kit/HEAD/assets/screenshots/screenshot26.png)
 
 The dashboard is, at its core, a **modal window manager**. Two complementary mechanisms sit on top of [react-declarative](https://github.com/react-declarative)'s `useModalManager` / `useWizardModal`, both of which keep their own **navigation history** so modals stack, go back, and close as a managed stack rather than ad-hoc dialogs.
 
