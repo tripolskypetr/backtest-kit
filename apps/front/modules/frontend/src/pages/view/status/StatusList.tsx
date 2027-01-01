@@ -1,6 +1,9 @@
 import { t } from "../../../i18n";
 import { useIsMobile } from "../../../app/useIsMobile";
 import { SymbolCell } from "../../../widgets/common/SymbolCell";
+
+/** Portfolio Overview › Signals filtered to one symbol: the closed history behind a pending position */
+const signalsOf = (symbol: string) => `/overview/signals?symbol=${encodeURIComponent(symbol)}`;
 import { Chip, positionTone } from "../../../widgets/common/Chip";
 import { Empty } from "../../../widgets/common/Empty";
 import { formatPercent } from "../../../utils/format";
@@ -37,10 +40,13 @@ export const StatusList = ({ entries, selectedId, onSelect, symbolMap }: IStatus
             {list.map(({ row, detail }) => {
                 const active = row.id === selectedId;
                 return (
-                    <button
+                    <div
                         key={row.id}
-                        type="button"
+                        role="button"
+                        tabIndex={0}
+                        aria-pressed={active}
                         onClick={() => onSelect(row)}
+                        onKeyDown={(event) => event.key === "Enter" && onSelect(row)}
                         style={{
                             display: "flex",
                             alignItems: "center",
@@ -51,13 +57,11 @@ export const StatusList = ({ entries, selectedId, onSelect, symbolMap }: IStatus
                             background: active ? "var(--raised)" : "transparent",
                             borderRadius: 8,
                             margin: "0 6px",
-                            border: 0,
                             cursor: "pointer",
                             textAlign: "left",
-                            fontFamily: "inherit",
                         }}
                     >
-                        <SymbolCell symbol={row.symbol} meta={symbolMap?.[row.symbol]} />
+                        <SymbolCell symbol={row.symbol} meta={symbolMap?.[row.symbol]} to={signalsOf(row.symbol)} />
                         <span style={{ flex: 1 }} />
                         {detail && <Chip tone={positionTone(detail.position)} mono>{detail.position.toUpperCase()}</Chip>}
                         <span
@@ -66,7 +70,7 @@ export const StatusList = ({ entries, selectedId, onSelect, symbolMap }: IStatus
                         >
                             {detail ? formatPercent(detail.pnlPercentage) : "—"}
                         </span>
-                    </button>
+                    </div>
                 );
             })}
         </div>

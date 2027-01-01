@@ -12,6 +12,10 @@ import { Segments } from "../../../widgets/common/Segments";
 import { Spinner } from "../../../widgets/common/Spinner";
 import { Empty } from "../../../widgets/common/Empty";
 import { SymbolCell } from "../../../widgets/common/SymbolCell";
+import { AppLink } from "../../../app/AppLink";
+
+/** Portfolio Overview › Signals filtered to one symbol: the closed history behind a pending position */
+const signalsOf = (symbol: string) => `/overview/signals?symbol=${encodeURIComponent(symbol)}`;
 import { CandleChart, type ICandleMarker } from "../../../widgets/chart/CandleChart";
 import { focusCandles, type ICandleFocus } from "../../../widgets/chart/focus";
 import { DcaLadderChart } from "../../../widgets/chart/DcaLadderChart";
@@ -208,11 +212,13 @@ export const StatusDetail = ({ row, data, symbolMap }: IStatusDetailProps) => {
             <>
                 <div className="card" style={{ padding: "12px 14px", display: "flex", flexDirection: "column", gap: 10 }}>
                     <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                        <SymbolCell symbol={data.symbol} meta={symbolMap?.[data.symbol]} iconOnly size={34} />
-                        <span style={{ display: "flex", flexDirection: "column", lineHeight: 1.2, flex: 1, minWidth: 0 }}>
-                            <span style={{ fontWeight: 700, fontSize: 15 }}>{data.symbol}</span>
-                            <span className="mono" style={{ fontSize: 11, color: "var(--text-3)" }}>{data.strategyName} · {data.exchangeName}</span>
-                        </span>
+                        <AppLink to={signalsOf(data.symbol)} className="link-cell" style={{ display: "flex", alignItems: "center", gap: 10, flex: 1, minWidth: 0, color: "inherit", textDecoration: "none" }}>
+                            <SymbolCell symbol={data.symbol} meta={symbolMap?.[data.symbol]} iconOnly size={34} />
+                            <span style={{ display: "flex", flexDirection: "column", lineHeight: 1.2, flex: 1, minWidth: 0 }}>
+                                <span style={{ fontWeight: 700, fontSize: 15 }}>{data.symbol}</span>
+                                <span className="mono" style={{ fontSize: 11, color: "var(--text-3)" }}>{data.strategyName} · {data.exchangeName}</span>
+                            </span>
+                        </AppLink>
                         <Chip tone={positionTone(data.position)} mono>{data.position.toUpperCase()}</Chip>
                         <Chip>{t(row.status || data.status || "pending")}</Chip>
                     </div>
@@ -261,11 +267,13 @@ export const StatusDetail = ({ row, data, symbolMap }: IStatusDetailProps) => {
     return (
         <div style={{ flex: "999 1 560px", minWidth: 0, display: "flex", flexDirection: "column", gap: 16 }}>
             <div className="card" style={{ padding: "14px 16px", display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-                <SymbolCell symbol={data.symbol} meta={symbolMap?.[data.symbol]} iconOnly size={36} />
-                <span style={{ display: "flex", flexDirection: "column", lineHeight: 1.2 }}>
-                    <span style={{ fontWeight: 700, fontSize: 16 }}>{data.symbol}</span>
-                    <span className="mono" style={{ fontSize: 11.5, color: "var(--text-3)" }}>{data.strategyName} · {data.exchangeName}</span>
-                </span>
+                <AppLink to={signalsOf(data.symbol)} className="link-cell" style={{ display: "flex", alignItems: "center", gap: 12, color: "inherit", textDecoration: "none" }}>
+                    <SymbolCell symbol={data.symbol} meta={symbolMap?.[data.symbol]} iconOnly size={36} />
+                    <span style={{ display: "flex", flexDirection: "column", lineHeight: 1.2 }}>
+                        <span style={{ fontWeight: 700, fontSize: 16 }}>{data.symbol}</span>
+                        <span className="mono" style={{ fontSize: 11.5, color: "var(--text-3)" }}>{data.strategyName} · {data.exchangeName}</span>
+                    </span>
+                </AppLink>
                 <Chip tone={positionTone(data.position)} mono>{data.position.toUpperCase()}</Chip>
                 <Chip>{t(row.status || data.status || "pending")}</Chip>
                 <span style={{ flex: 1 }} />
