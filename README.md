@@ -4,7 +4,7 @@
 
 > **The only trading engine for Node.js capable of running enterprise-grade quant strategies** — backtest, paper and live from the same code, zero changes between modes. Crypto, forex, DEX, spot or futures and anything that pays while you hold it: dividend stocks and ETFs, REITs, bond coupons, staked or yield-bearing crypto, perpetual futures with funding. Even real estate fits: the engine only needs a price series and the cash the asset throws off, so a flat with its rent backtests like a dividend stock. See [reference implementation](https://github.com/tripolskypetr/backtest-kit/tree/master/example)
 
-![screenshot](https://raw.githubusercontent.com/tripolskypetr/backtest-kit/HEAD/assets/screen/backtest-kit-ui-collage.png)
+![screenshot](https://raw.githubusercontent.com/tripolskypetr/backtest-kit/HEAD/assets/screens/backtest-kit-ui-collage.png)
 
 [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/tripolskypetr/backtest-kit)
 [![npm](https://img.shields.io/npm/v/backtest-kit.svg?style=flat-square)](https://npmjs.org/package/backtest-kit)

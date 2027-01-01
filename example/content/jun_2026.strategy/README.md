@@ -4,7 +4,7 @@
 
 > Backtest that turns TradingView crowd ideas into a tradable signal: an elite author whitelist trained by the `Simulator` entity (ban rule found by grid search, not hardcoded), entries on any post of a proven author, exits by a 2% trailing take. +19.80% on a month where BTC fell −20.4%.
 
-![screenshot](https://raw.githubusercontent.com/tripolskypetr/backtest-kit/HEAD/assets/screenshots/screenshot16.png)
+![screenshot](https://raw.githubusercontent.com/tripolskypetr/backtest-kit/HEAD/assets/screensshots/screenshot16.png)
 
 [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/tripolskypetr/backtest-kit)
 [![npm](https://img.shields.io/npm/v/backtest-kit.svg?style=flat-square)](https://npmjs.org/package/backtest-kit)
