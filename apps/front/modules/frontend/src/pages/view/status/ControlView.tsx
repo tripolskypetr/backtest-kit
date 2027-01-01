@@ -4,7 +4,7 @@ import ioc from "../../../lib";
 import { t } from "../../../i18n";
 import { useIsMobile } from "../../../app/useIsMobile";
 import { useAsync } from "../../../hooks/useAsync";
-import { BackIcon, DownloadIcon, PauseIcon, PlayIcon, RefreshIcon, ArrowDownIcon, RepeatIcon, CloseIcon } from "../../../app/icons";
+import { BackIcon, DownloadIcon, PauseIcon, PlayIcon, RefreshIcon, ArrowDownIcon, RepeatIcon, ExitIcon } from "../../../app/icons";
 import { TabbedPageHead } from "../../../widgets/common/TabbedPageHead";
 import { IconButton } from "../../../widgets/common/IconButton";
 import { Spinner } from "../../../widgets/common/Spinner";
@@ -111,7 +111,7 @@ export const ControlView = ({ row, onBack }: IControlViewProps) => {
                 {isMobile ? t("Breakeven") : t("Commit breakeven")}
             </button>
             <button className="btn" type="button" style={{ color: "var(--loss)", ...(isMobile ? { justifyContent: "center" } : {}) }} onClick={() => ioc.modalService.pickClosePending(context)}>
-                <CloseIcon />
+                <ExitIcon />
                 {t("Close position")}
             </button>
         </>

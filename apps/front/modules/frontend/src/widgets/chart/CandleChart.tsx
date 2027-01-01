@@ -31,6 +31,8 @@ interface ICandleChartProps {
     height?: number;
     /** Receives the chart instance (Export image uses `takeScreenshot`) */
     apiRef?: MutableRefObject<IChartApi | null>;
+    /** Number of candles inside the visible range, after every pan / pinch / resize */
+    onVisibleCount?: (count: number) => void;
 }
 
 /** lightweight-charts draws UTC, so the axis gets timestamps shifted into the viewer's zone like the rest of the UI */
@@ -46,9 +48,11 @@ const COLORS = {
 };
 
 /** Candles on lightweight-charts with TP / Entry / SL lines and event markers, in the design colours */
-export const CandleChart = ({ candles, levels = [], markers = [], focus = null, padBars = 20, height = 260, apiRef }: ICandleChartProps) => {
+export const CandleChart = ({ candles, levels = [], markers = [], focus = null, padBars = 20, height = 260, apiRef, onVisibleCount }: ICandleChartProps) => {
     const containerRef = useRef<HTMLDivElement>(null);
     const chartRef = useRef<IChartApi | null>(null);
+    const onVisibleCountRef = useRef(onVisibleCount);
+    onVisibleCountRef.current = onVisibleCount;
 
     useEffect(() => {
         const container = containerRef.current;
@@ -157,7 +161,9 @@ export const CandleChart = ({ candles, levels = [], markers = [], focus = null, 
         const applyRange = () => {
             if (focus && candles.length > 1) {
                 const step = candles[1].timestamp - candles[0].timestamp;
-                const from = Math.max(candles[0].timestamp, focus.from - step * padBars);
+                // The first marker may sit before the window (an entry before activation): keep it padded too
+                const firstMarker = markers.reduce((acc, marker) => (marker.timestamp >= candles[0].timestamp ? Math.min(acc, marker.timestamp) : acc), focus.from);
+                const from = Math.max(candles[0].timestamp, Math.min(focus.from, firstMarker) - step * padBars);
                 const to = Math.min(candles[candles.length - 1].timestamp, focus.to + step * padBars);
                 chart.timeScale().setVisibleRange({ from: toTime(from), to: toTime(to) });
                 return;
@@ -165,6 +171,17 @@ export const CandleChart = ({ candles, levels = [], markers = [], focus = null, 
             chart.timeScale().fitContent();
         };
         applyRange();
+
+        const reportVisible = (range: { from: number; to: number } | null) => {
+            if (!range || !onVisibleCountRef.current) {
+                return;
+            }
+            const first = Math.max(0, Math.ceil(range.from));
+            const last = Math.min(candles.length - 1, Math.floor(range.to));
+            onVisibleCountRef.current(Math.max(0, last - first + 1));
+        };
+        chart.timeScale().subscribeVisibleLogicalRangeChange(reportVisible);
+        reportVisible(chart.timeScale().getVisibleLogicalRange());
 
         const observer = new ResizeObserver(() => {
             chart.applyOptions({ width: container.clientWidth });
@@ -174,6 +191,7 @@ export const CandleChart = ({ candles, levels = [], markers = [], focus = null, 
 
         return () => {
             observer.disconnect();
+            chart.timeScale().unsubscribeVisibleLogicalRangeChange(reportVisible);
             chart.remove();
             chartRef.current = null;
             if (apiRef) {

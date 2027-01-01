@@ -91,6 +91,12 @@ export const CloseIcon = (p: IconProps) => (
         <path d="M6 6l12 12M18 6L6 18" />
     </Base>
 );
+/** Leaving a position: an arrow out of the door, unlike the dismiss cross */
+export const ExitIcon = (p: IconProps) => (
+    <Base {...p}>
+        <path d="M9 4H5a1 1 0 00-1 1v14a1 1 0 001 1h4M16 16l4-4-4-4M20 12H9" />
+    </Base>
+);
 export const BackIcon = (p: IconProps) => (
     <Base {...p}>
         <path d="M15 6l-6 6 6 6" />

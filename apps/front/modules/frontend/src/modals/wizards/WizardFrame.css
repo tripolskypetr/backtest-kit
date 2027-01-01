@@ -82,11 +82,10 @@
 }
 
 .wizard.sheet {
-    top: auto;
+    top: 72px;
     left: 0;
     right: 0;
     width: auto;
-    max-height: calc(100vh - 60px);
     border-left: 0;
     border-top: 1px solid var(--border-3);
     border-radius: 18px 18px 0 0;

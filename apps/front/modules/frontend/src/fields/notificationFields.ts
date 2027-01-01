@@ -47,7 +47,7 @@ interface INotificationView {
 const error_fields: FieldDescriptor<any>[] = [
     {
         type: "group",
-        title: t("General Information"),
+        title: t("General information"),
         fields: [
             { type: "text", name: "type", title: t("Type") },
             { type: "text", name: "message", title: t("Message") },

@@ -2,6 +2,7 @@ import type { HeatmapStatisticsModel } from "backtest-kit";
 
 import ioc from "../../lib";
 import { t } from "../../i18n";
+import { formatDuration } from "../../utils/formatMinutes";
 import { usePageCrumbs } from "../../app/crumbs";
 import { useIsMobile } from "../../app/useIsMobile";
 import { useAsync } from "../../hooks/useAsync";
@@ -174,8 +175,8 @@ export const MainPage = () => {
                         />
                         <Kpi
                             label={t("Avg duration")}
-                            value={status.portfolioAvgDuration == null ? "—" : `${formatFixed(status.portfolioAvgDuration, 1)} ${t("min")}`}
-                            detail={`${t("Wins")} ${formatFixed(status.portfolioAvgWinDuration, 1)} · ${t("losses")} ${formatFixed(status.portfolioAvgLossDuration, 1)}`}
+                            value={formatDuration(status.portfolioAvgDuration)}
+                            detail={`${t("Wins")} ${formatDuration(status.portfolioAvgWinDuration)} · ${t("losses")} ${formatDuration(status.portfolioAvgLossDuration)}`}
                         />
                         <Kpi
                             label={t("Std deviation")}

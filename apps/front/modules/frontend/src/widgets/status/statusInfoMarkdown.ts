@@ -1,11 +1,12 @@
 import { t } from "../../i18n";
+import { formatDuration } from "../../utils/formatMinutes";
 import type { StatusInfoModel } from "../../model/StatusInfo.model";
 
 const fmt = (value: number | null, suffix = "%") =>
     value == null || Number.isNaN(value) ? "—" : `${value.toFixed(2)}${suffix}`;
 
 const fmtMin = (value: number | null) =>
-    value == null || Number.isNaN(value) ? "—" : `${value.toFixed(1)} ${t("min")}`;
+    formatDuration(value);
 
 /** Markdown summary of `status_info` (Copy summary on Home) */
 export const statusInfoMarkdown = (data: StatusInfoModel): string => {

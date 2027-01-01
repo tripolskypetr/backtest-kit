@@ -10,6 +10,7 @@ import {
     BellIcon,
     ClockIcon,
     CloseIcon,
+    ExitIcon,
     DollarIcon,
     InfoIcon,
     PauseIcon,
@@ -89,6 +90,7 @@ export const getNotificationIcon = (item: NotificationModel): ReactNode => {
         case "order_sync.close":
         case "order_fill.close":
         case "close_pending.commit":
+            return <ExitIcon />;
         case "signal.cancelled":
         case "order_stop.check":
             return <CloseIcon />;

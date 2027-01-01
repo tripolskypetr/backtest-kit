@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ICandleData, NotificationModel } from "backtest-kit";
 import { TextInput } from "@mantine/core";
 import dayjs from "dayjs";
@@ -7,6 +7,7 @@ import ioc from "../lib";
 import { t } from "../i18n";
 import { useIsMobile } from "../app/useIsMobile";
 import { useAsync } from "../hooks/useAsync";
+import { useLazyMap } from "../hooks/useLazyMap";
 import { CodeIcon, CopyIcon, PrintIcon, SearchIcon } from "../app/icons";
 import { IconButton } from "../widgets/common/IconButton";
 import { Chip, positionTone } from "../widgets/common/Chip";
@@ -35,47 +36,48 @@ type Tab = "event" | "tf1m" | "tf15m" | "tf1h" | "tf1d";
 
 const TIMEFRAMES = ["1m", "15m", "1h", "1d"] as const;
 
-interface IBundle {
-    item: NotificationModel;
-    candles: Record<(typeof TIMEFRAMES)[number], ICandleData[]>;
-}
+type Timeframe = (typeof TIMEFRAMES)[number];
 
 const stringField = (item: NotificationModel, key: string): string | null => {
     const value = (item as unknown as Record<string, unknown>)[key];
     return typeof value === "string" ? value : null;
 };
 
-/** Notification details: `notification_one` then `candles_point` (backtest) or `candles_live` ×4, tabs without further requests */
+/** Notification details: `notification_one` when it opens; `candles_point` (backtest) or `candles_live` of a timeframe the first time its tab is shown */
 export const NotificationDetailsModal = ({ notificationId, onBack, onClose }: INotificationDetailsModalProps) => {
     const isMobile = useIsMobile();
     const [tab, setTab] = useState<Tab>("event");
     const [search, setSearch] = useState("");
     const [searchOpen, setSearchOpen] = useState(false);
 
-    const { data, loading, error, reload } = useAsync<IBundle | null>(async () => {
-        const item = await ioc.notificationViewService.getOne(notificationId);
+    const { data, loading, error, reload } = useAsync<NotificationModel | null>(() => ioc.notificationViewService.getOne(notificationId), [notificationId]);
+
+    const item = data || null;
+
+    const candles = useLazyMap<Timeframe, ICandleData[]>((interval) => {
         if (!item) {
-            return null;
+            return Promise.resolve([]);
         }
         const symbol = stringField(item, "symbol");
         const exchangeName = stringField(item, "exchangeName");
         const signalId = stringField(item, "signalId");
-        const timestamp = getNotificationTimestamp(item);
+        const at = getNotificationTimestamp(item);
         const backtest = "backtest" in item ? !!item.backtest : false;
-        const load = (interval: (typeof TIMEFRAMES)[number]): Promise<ICandleData[]> => {
-            if (backtest && symbol && exchangeName && timestamp) {
-                return ioc.exchangeViewService.getPointCandles({ currentTime: timestamp, interval, symbol, exchangeName }).catch(() => []);
-            }
-            if (signalId) {
-                return Promise.resolve(ioc.exchangeViewService.getLiveCandles(signalId, interval));
-            }
-            return Promise.resolve([]);
-        };
-        const candles = await Promise.all(TIMEFRAMES.map(load));
-        return { item, candles: { "1m": candles[0], "15m": candles[1], "1h": candles[2], "1d": candles[3] } };
-    }, [notificationId]);
+        if (backtest && symbol && exchangeName && at) {
+            return ioc.exchangeViewService.getPointCandles({ currentTime: at, interval, symbol, exchangeName });
+        }
+        if (signalId) {
+            return Promise.resolve(ioc.exchangeViewService.getLiveCandles(signalId, interval));
+        }
+        return Promise.resolve([]);
+    });
+    const timeframe: Timeframe | null = tab.startsWith("tf") ? (tab.slice(2) as Timeframe) : null;
 
-    const item = data?.item || null;
+    useEffect(() => {
+        if (timeframe && item) {
+            candles.load(timeframe);
+        }
+    }, [timeframe, item, candles]);
     const view = useMemo(() => (item ? notificationViewOf(item.type) : null), [item]);
     const facts = item ? getNotificationFacts(item) : null;
     const position = item ? getNotificationPosition(item) : null;
@@ -145,8 +147,19 @@ export const NotificationDetailsModal = ({ notificationId, onBack, onClose }: IN
                 </>
             );
         }
-        const interval = tab.replace("tf", "") as (typeof TIMEFRAMES)[number];
-        return <CandlePanel symbol={symbol} interval={interval} candles={data?.candles[interval] || null} levels={levels} focus={focus} />;
+        const interval = timeframe || "1m";
+        const entry = candles.get(interval);
+        return (
+            <CandlePanel
+                symbol={symbol}
+                interval={interval}
+                candles={entry?.data ?? null}
+                error={entry?.error}
+                onRetry={() => candles.load(interval, true)}
+                levels={levels}
+                focus={focus}
+            />
+        );
     };
 
     return (

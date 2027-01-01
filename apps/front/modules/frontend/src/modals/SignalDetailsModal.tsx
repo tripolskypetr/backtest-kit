@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ICandleData, IStorageSignalRow, NotificationModel } from "backtest-kit";
 import { TextInput } from "@mantine/core";
 import dayjs from "dayjs";
@@ -7,6 +7,7 @@ import ioc from "../lib";
 import { t } from "../i18n";
 import { useIsMobile } from "../app/useIsMobile";
 import { useAsync } from "../hooks/useAsync";
+import { useLazyMap } from "../hooks/useLazyMap";
 import { CodeIcon, CopyIcon, PrintIcon, SearchIcon } from "../app/icons";
 import { IconButton } from "../widgets/common/IconButton";
 import { Chip, closeReasonTone, positionTone } from "../widgets/common/Chip";
@@ -29,7 +30,7 @@ import { getMinutesInPosition } from "../pages/view/overview/signalRow";
 import signal_fields from "../fields/signal_fields";
 import { ModalFrame } from "./ModalFrame";
 import { ModalMenu } from "./ModalMenu";
-import { CandlePanel } from "./CandlePanel";
+import { CandlePanel, describeMissingCandles } from "./CandlePanel";
 import { focusCandles, type ICandleFocus } from "../widgets/chart/focus";
 
 interface ISignalDetailsModalProps {
@@ -42,13 +43,22 @@ type Tab = "status" | "state" | "dividend" | "notifications" | "tf1m" | "tf15m" 
 
 const TIMEFRAMES = ["1m", "15m", "1h", "1d"] as const;
 
+type Timeframe = (typeof TIMEFRAMES)[number];
+
 interface IBundle {
     row: IStorageSignalRow;
     notifications: NotificationModel[];
-    candles: Record<(typeof TIMEFRAMES)[number], ICandleData[]>;
 }
 
-/** Signal details: `storage_one` + `notification_filter` + `candles_signal` ×4 in one Promise.all, 8 tabs without further requests */
+/** Timeframe a tab draws: the status tab carries the 1m chart */
+const tabTimeframe = (tab: Tab): Timeframe | null => {
+    if (tab === "status") {
+        return "1m";
+    }
+    return tab.startsWith("tf") ? (tab.slice(2) as Timeframe) : null;
+};
+
+/** Signal details: `storage_one` + `notification_filter` when it opens; `candles_signal` of a timeframe the first time its tab (or the status tab for 1m) is shown */
 export const SignalDetailsModal = ({ signalId, onBack, onClose }: ISignalDetailsModalProps) => {
     const isMobile = useIsMobile();
     const [tab, setTab] = useState<Tab>("status");
@@ -56,20 +66,24 @@ export const SignalDetailsModal = ({ signalId, onBack, onClose }: ISignalDetails
     const [searchOpen, setSearchOpen] = useState(false);
 
     const { data, loading, error, reload } = useAsync<IBundle | null>(async () => {
-        const [row, notifications, ...candles] = await Promise.all([
+        const [row, notifications] = await Promise.all([
             ioc.storageViewService.findSignalById(signalId),
             ioc.notificationViewService.findByFilter({ signalId }),
-            ...TIMEFRAMES.map((interval) => Promise.resolve(ioc.exchangeViewService.getSignalCandles(signalId, interval))),
         ]);
         if (!row) {
             return null;
         }
-        return {
-            row,
-            notifications,
-            candles: { "1m": candles[0], "15m": candles[1], "1h": candles[2], "1d": candles[3] },
-        };
+        return { row, notifications };
     }, [signalId]);
+
+    const candles = useLazyMap<Timeframe, ICandleData[]>((interval) => Promise.resolve(ioc.exchangeViewService.getSignalCandles(signalId, interval)));
+    const timeframe = tabTimeframe(tab);
+
+    useEffect(() => {
+        if (timeframe && data?.row) {
+            candles.load(timeframe);
+        }
+    }, [timeframe, data, candles]);
 
     const row = data?.row || null;
     const view = useMemo(() => (row ? positionViewOfRow(row) : null), [row]);
@@ -140,6 +154,19 @@ export const SignalDetailsModal = ({ signalId, onBack, onClose }: ISignalDetails
             return null;
         }
         const minutes = getMinutesInPosition(row);
+        const entry = candles.get("1m");
+        const renderChart = () => {
+            if (entry?.error) {
+                return <ErrorView error={entry.error} onRetry={() => candles.load("1m", true)} />;
+            }
+            if (!entry?.data) {
+                return <Spinner fill />;
+            }
+            if (!entry.data.length) {
+                return <Empty>{describeMissingCandles("1m", focus)}</Empty>;
+            }
+            return <CandleChart candles={isMobile ? focusCandles(entry.data, focus, 40) : entry.data} levels={levels} markers={markers} focus={focus} height={isMobile ? 220 : 260} />;
+        };
         const chart = (
             <div className="card" style={{ padding: isMobile ? "12px 14px" : "14px 16px", display: "flex", flexDirection: "column", gap: 10 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
@@ -150,11 +177,7 @@ export const SignalDetailsModal = ({ signalId, onBack, onClose }: ISignalDetails
                     <span style={{ flex: 1 }} />
                     <span className="mono" style={{ fontSize: 12, color: "var(--text-3)" }}>{t("timeframe")} 1m</span>
                 </div>
-                {data.candles["1m"].length ? (
-                    <CandleChart candles={isMobile ? focusCandles(data.candles["1m"], focus, 40) : data.candles["1m"]} levels={levels} markers={markers} focus={focus} height={isMobile ? 220 : 260} />
-                ) : (
-                    <Empty>{t("No candles")}</Empty>
-                )}
+                <div style={{ minHeight: isMobile ? 220 : 260, display: "flex", flexDirection: "column" }}>{renderChart()}</div>
             </div>
         );
         return <PositionPanels view={view} chart={chart} />;
@@ -261,8 +284,20 @@ export const SignalDetailsModal = ({ signalId, onBack, onClose }: ISignalDetails
             case "notifications":
                 return renderNotifications();
             default: {
-                const interval = tab.replace("tf", "") as (typeof TIMEFRAMES)[number];
-                return <CandlePanel symbol={row.symbol} interval={interval} candles={data?.candles[interval] || null} levels={levels} markers={markers} focus={focus} />;
+                const interval = timeframe || "1m";
+                const entry = candles.get(interval);
+                return (
+                    <CandlePanel
+                        symbol={row.symbol}
+                        interval={interval}
+                        candles={entry?.data ?? null}
+                        error={entry?.error}
+                        onRetry={() => candles.load(interval, true)}
+                        levels={levels}
+                        markers={markers}
+                        focus={focus}
+                    />
+                );
             }
         }
     };

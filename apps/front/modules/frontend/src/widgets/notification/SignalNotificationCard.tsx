@@ -3,6 +3,7 @@ import type { NotificationModel } from "backtest-kit";
 import dayjs from "dayjs";
 
 import { t } from "../../i18n";
+import { formatDuration } from "../../utils/formatMinutes";
 import { useIsMobile } from "../../app/useIsMobile";
 import { Chip, positionTone } from "../common/Chip";
 import { formatMoney, formatNumber, formatPercent } from "../../utils/format";
@@ -81,7 +82,7 @@ export const SignalNotificationCard = ({ item, onClick }: ISignalNotificationCar
                     {position && <Chip tone={positionTone(position)} mono>{position.toUpperCase()}</Chip>}
                     {closeReason && <MutedChip>{closeReason}</MutedChip>}
                     {cancelReason && <MutedChip>{cancelReason}</MutedChip>}
-                    {duration !== null && <MutedChip>{t("duration")} {duration} {t("min")}</MutedChip>}
+                    {duration !== null && <MutedChip>{t("duration")} {formatDuration(duration)}</MutedChip>}
                     {cost !== null && <MutedChip>{t("cost")} {plain(cost)} $</MutedChip>}
                     <span style={{ flex: 1 }} />
                     <span className="mono" style={{ fontSize: 12, color: "var(--text-3)", whiteSpace: "nowrap" }}>

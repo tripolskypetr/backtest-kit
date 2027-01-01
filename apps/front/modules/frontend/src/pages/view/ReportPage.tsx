@@ -25,6 +25,7 @@ import type { IRunRow } from "../../model/Run.model";
 const STATUS_TONE: Record<string, ChipTone> = {
     done: "profit",
     running: "long",
+    pending: "warn",
     idle: "muted",
     error: "loss",
     failed: "loss",
@@ -122,18 +123,17 @@ export const ReportPage = () => {
                 type="button"
                 onClick={() => openModal(run)}
                 style={isMobile
-                    ? { display: "flex", alignItems: "center", gap: 10, padding: "8px 14px", minHeight: 52, color: "var(--text)", borderBottom: "1px solid var(--border-row)", background: "transparent", border: 0, borderBottomWidth: 1, borderBottomStyle: "solid", borderBottomColor: "var(--border-row)", cursor: "pointer", textAlign: "left", fontFamily: "inherit", width: "100%" }
-                    : { display: "flex", alignItems: "center", gap: 10, padding: "8px 14px", minHeight: 44, color: "var(--text)", background: active ? "var(--raised)" : "transparent", borderRadius: 8, margin: "0 6px", border: 0, cursor: "pointer", textAlign: "left", fontFamily: "inherit" }}
+                    ? { display: "flex", alignItems: "center", gap: 10, padding: "8px 14px", minHeight: 52, color: "var(--text)", background: "transparent", border: 0, borderBottom: "1px solid var(--border-row)", cursor: "pointer", textAlign: "left", fontFamily: "inherit", width: "100%", minWidth: 0 }
+                    : { display: "flex", alignItems: "center", gap: 10, padding: "8px 14px", minHeight: 44, color: "var(--text)", background: active ? "var(--raised)" : "transparent", borderRadius: 8, margin: "0 6px", border: 0, cursor: "pointer", textAlign: "left", fontFamily: "inherit", width: "calc(100% - 12px)", minWidth: 0 }}
             >
-                <span style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <span style={{ display: "flex", alignItems: "center", gap: 10, flex: 1, minWidth: 0 }}>
                     <SymbolCell symbol={run.symbol} meta={symbolMap?.[run.symbol]} iconOnly />
-                    <span style={{ display: "flex", flexDirection: "column", lineHeight: 1.2 }}>
-                        <span style={{ fontWeight: 600 }}>{symbolMap?.[run.symbol]?.displayName || run.symbol}</span>
-                        <span className="mono" style={{ fontSize: 11, color: "var(--text-3)" }}>{run.symbol}{!isMobile && run.frameName ? ` · ${run.frameName}` : ""}</span>
+                    <span style={{ display: "flex", flexDirection: "column", lineHeight: 1.2, minWidth: 0 }}>
+                        <span style={{ fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{symbolMap?.[run.symbol]?.displayName || run.symbol}</span>
+                        <span className="mono" title={run.frameName || undefined} style={{ fontSize: 11, color: "var(--text-3)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{run.symbol}{!isMobile && run.frameName ? ` · ${run.frameName}` : ""}</span>
                     </span>
                 </span>
-                <span style={{ flex: 1 }} />
-                <Chip tone={STATUS_TONE[run.status] || "muted"}>{run.status}</Chip>
+                <span style={{ flex: "0 0 auto", display: "inline-flex" }}><Chip tone={STATUS_TONE[run.status] || "muted"}>{run.status}</Chip></span>
                 {isMobile && <span style={{ color: "var(--text-4)", display: "inline-flex" }}><ChevronRightIcon /></span>}
             </button>
         );

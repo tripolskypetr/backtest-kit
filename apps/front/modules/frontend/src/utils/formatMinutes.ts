@@ -63,4 +63,29 @@ export const formatMinutes = (minutes: number): string => {
     return parts.join(" ");
 };
 
+/**
+ * Compact duration for KPI values and chips: `1 d 17 h`, `2 h 15 min`, `45 min`.
+ * Keeps the two largest units; minutes are rounded, fractions never shown.
+ */
+export const formatDuration = (minutes: number | null | undefined): string => {
+    if (minutes == null || Number.isNaN(minutes)) {
+        return "—";
+    }
+    const total = Math.max(0, Math.round(minutes));
+    const days = Math.floor(total / MINUTES_PER_DAY);
+    const hours = Math.floor((total % MINUTES_PER_DAY) / MINUTES_PER_HOUR);
+    const mins = total % MINUTES_PER_HOUR;
+    const parts: string[] = [];
+    if (days) {
+        parts.push(`${days} ${t("d")}`);
+    }
+    if (hours) {
+        parts.push(`${hours} ${t("h")}`);
+    }
+    if (mins && !days) {
+        parts.push(`${mins} ${t("min")}`);
+    }
+    return parts.length ? parts.join(" ") : `0 ${t("min")}`;
+};
+
 export default formatMinutes;
