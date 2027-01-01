@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import dayjs from "dayjs";
 
 import type { IDailyTrades } from "../../model/DailyTrades.model";
-import { linearScale, ticks } from "./scale";
+import { axisLabels, linearScale, ticks } from "./scale";
 
 interface ITradesPerDayChartProps {
     items: IDailyTrades[];
@@ -25,15 +25,15 @@ export const TradesPerDayChart = ({ items, compact = false }: ITradesPerDayChart
         const slot = (plotRight - box.left) / Math.max(items.length, 1);
         const barWidth = slot * 0.6;
         const x = (index: number) => box.left + index * slot + (slot - barWidth) / 2;
-        const labelEvery = Math.max(1, Math.ceil(56 / slot));
-        return { y, slot, barWidth, x, labelEvery, grid: ticks(0, top, 4) };
+        const labels = axisLabels(items.map((_, index) => x(index) + barWidth / 2), 56);
+        return { y, slot, barWidth, x, labels, grid: ticks(0, top, 4) };
     }, [items, box.left, box.top, plotRight, plotBottom]);
 
     if (!items.length) {
         return null;
     }
 
-    const { y, barWidth, x, labelEvery, grid } = model;
+    const { y, barWidth, x, labels, grid } = model;
 
     return (
         <svg
@@ -59,7 +59,7 @@ export const TradesPerDayChart = ({ items, compact = false }: ITradesPerDayChart
                     {item.resolved > 0 && (
                         <rect x={x(index)} y={y(item.resolved)} width={barWidth} height={y(0) - y(item.resolved)} rx={2} fill="var(--profit)" opacity={0.9} />
                     )}
-                    {index % labelEvery === 0 && (
+                    {labels.has(index) && (
                         <text x={x(index) + barWidth / 2} y={box.height - 10} fontSize={11} fill="var(--text-3)" textAnchor="middle">
                             {dayjs(item.stamp).format("DD.MM")}
                         </text>

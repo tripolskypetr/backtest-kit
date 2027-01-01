@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import dayjs from "dayjs";
 
 import type { IDailyPnl } from "../../model/DailyPnl.model";
-import { formatTick, linearScale, pad, ticks, withZero } from "./scale";
+import { axisLabels, formatTick, linearScale, pad, ticks, withZero } from "./scale";
 
 interface IDailyPnlChartProps {
     items: IDailyPnl[];
@@ -27,15 +27,15 @@ export const DailyPnlChart = ({ items, compact = false }: IDailyPnlChartProps) =
         const barWidth = slot * 0.62;
         const x = (index: number) => box.left + index * slot + (slot - barWidth) / 2;
         const center = (index: number) => x(index) + barWidth / 2;
-        const labelEvery = Math.max(1, Math.ceil(56 / slot));
-        return { y, slot, barWidth, x, center, labelEvery, grid: ticks(min, max, 5) };
+        const labels = axisLabels(items.map((_, index) => center(index)), 56);
+        return { y, slot, barWidth, x, center, labels, grid: ticks(min, max, 5) };
     }, [items, box.left, box.top, plotRight, plotBottom]);
 
     if (!items.length) {
         return null;
     }
 
-    const { y, barWidth, x, center, labelEvery, grid } = model;
+    const { y, barWidth, x, center, labels, grid } = model;
     const zero = y(0);
 
     return (
@@ -69,7 +69,7 @@ export const DailyPnlChart = ({ items, compact = false }: IDailyPnlChartProps) =
                             fill={item.pnl < 0 ? "var(--loss)" : "var(--profit)"}
                             opacity={0.85}
                         />
-                        {index % labelEvery === 0 && (
+                        {labels.has(index) && (
                             <text x={center(index)} y={box.height - 12} fontSize={11} fill="var(--text-3)" textAnchor="middle">
                                 {dayjs(item.stamp).format("DD.MM")}
                             </text>

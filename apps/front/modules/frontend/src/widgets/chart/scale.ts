@@ -34,6 +34,30 @@ export const pad = (min: number, max: number, ratio = 0.05): [number, number] =>
     return [min === 0 ? 0 : min - span * ratio, max === 0 ? 0 : max + span * ratio];
 };
 
+/**
+ * Indexes of the axis labels that fit: walking left to right, a label is kept
+ * only when it sits at least `minGap` (same units as `positions`) after the
+ * previous kept one, and the last point always gets its label — the one
+ * before it gives way when the two would collide. Works for time-scaled
+ * series (clustered points) as well as evenly slotted bars.
+ */
+export const axisLabels = (positions: number[], minGap: number): Set<number> => {
+    const kept: number[] = [];
+    positions.forEach((position, index) => {
+        if (!kept.length || position - positions[kept[kept.length - 1]] >= minGap) {
+            kept.push(index);
+        }
+    });
+    const last = positions.length - 1;
+    if (last >= 0 && kept[kept.length - 1] !== last) {
+        if (kept.length > 1 && positions[last] - positions[kept[kept.length - 1]] < minGap) {
+            kept.pop();
+        }
+        kept.push(last);
+    }
+    return new Set(kept);
+};
+
 export const formatTick = (value: number): string => {
     const rounded = Math.round(value);
     if (rounded > 0) {

@@ -3,7 +3,7 @@ import dayjs from "dayjs";
 
 import type { IBalancePoint } from "../../model/Budget.model";
 import { useElementSize } from "../../hooks/useElementSize";
-import { linearScale, ticks } from "./scale";
+import { axisLabels, linearScale, ticks } from "./scale";
 
 interface IBalanceChartProps {
     points: IBalancePoint[];
@@ -34,15 +34,16 @@ export const BalanceChart = ({ points, compact = false, fill = false }: IBalance
         const first = points[0]?.timestamp ?? 0;
         const last = points[points.length - 1]?.timestamp ?? 1;
         const x = linearScale([first, last === first ? first + 1 : last], [box.left, plotRight]);
-        const labelEvery = Math.max(1, Math.ceil(points.length / (compact ? 4 : 6)));
-        return { x, y, labelEvery, grid: ticks(min - span * 0.15, max + span * 0.05, 5) };
+        // Labels by pixel distance, not by index: operations cluster in time, so index steps would collide
+        const labels = axisLabels(points.map((point) => x(point.timestamp)), compact ? 44 : 56);
+        return { x, y, labels, grid: ticks(min - span * 0.15, max + span * 0.05, 5) };
     }, [points, box.left, box.top, plotRight, plotBottom, compact]);
 
     if (!points.length) {
         return null;
     }
 
-    const { x, y, labelEvery, grid } = model;
+    const { x, y, labels, grid } = model;
     const line = (pick: (point: IBalancePoint) => number) => points.map((point) => `${x(point.timestamp).toFixed(1)},${y(pick(point)).toFixed(1)}`).join(" ");
 
     const svg = (
@@ -64,7 +65,7 @@ export const BalanceChart = ({ points, compact = false, fill = false }: IBalance
             <polyline points={line((point) => point.gross - point.capital)} fill="none" stroke="var(--warn)" strokeWidth={2} strokeLinejoin="round" />
             <polyline points={line((point) => point.free)} fill="none" stroke="var(--profit)" strokeWidth={2} strokeLinejoin="round" />
             {points.map((point, index) =>
-                index % labelEvery === 0 || index === points.length - 1 ? (
+                labels.has(index) ? (
                     <text key={point.timestamp} x={x(point.timestamp)} y={box.height - 10} fontSize={11} fill="var(--text-3)" textAnchor="middle">
                         {dayjs(point.timestamp).format("DD.MM")}
                     </text>

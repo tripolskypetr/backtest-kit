@@ -3,7 +3,7 @@ import dayjs from "dayjs";
 
 import { t } from "../../i18n";
 import { formatNumber } from "../../utils/format";
-import { linearScale, ticks } from "./scale";
+import { axisLabels, linearScale, ticks } from "./scale";
 
 export interface IDcaRung {
     price: number;
@@ -41,14 +41,16 @@ export const DcaLadderChart = ({ entries, effectiveAverage, compact = false }: I
         const gap = 6;
         const groupWidth = barWidth * 2 + gap;
         const x = (index: number) => box.left + index * slot + (slot - groupWidth) / 2;
-        return { priceY, costY, priceDomain, costMax, barWidth, gap, x, groupWidth };
+        // `#12 · 07.02` needs about 80 units; rungs closer than that share one label
+        const labels = axisLabels(entries.map((_, index) => x(index) + groupWidth / 2), 80);
+        return { priceY, costY, priceDomain, costMax, barWidth, gap, x, groupWidth, labels };
     }, [entries, effectiveAverage, box.left, box.top, plotRight, plotBottom]);
 
     if (!entries.length) {
         return null;
     }
 
-    const { priceY, costY, priceDomain, costMax, barWidth, gap, x, groupWidth } = model;
+    const { priceY, costY, priceDomain, costMax, barWidth, gap, x, groupWidth, labels } = model;
     const priceTicks = ticks(priceDomain[0], priceDomain[1], 4);
     const costTicks = ticks(0, costMax, 4);
 
@@ -75,9 +77,11 @@ export const DcaLadderChart = ({ entries, effectiveAverage, compact = false }: I
                 <g key={`${entry.timestamp}-${index}`}>
                     <rect x={x(index)} y={priceY(entry.price)} width={barWidth} height={Math.max(1, plotBottom - priceY(entry.price))} rx={2} fill="var(--warn)" opacity={0.9} />
                     <rect x={x(index) + barWidth + gap} y={costY(entry.cost)} width={barWidth} height={Math.max(1, plotBottom - costY(entry.cost))} rx={2} fill="var(--profit)" opacity={0.9} />
-                    <text x={x(index) + groupWidth / 2} y={box.height - 10} fontSize={11} fill="var(--text-3)" textAnchor="middle">
-                        #{index + 1} · {dayjs(entry.timestamp).format("DD.MM")}
-                    </text>
+                    {labels.has(index) && (
+                        <text x={x(index) + groupWidth / 2} y={box.height - 10} fontSize={11} fill="var(--text-3)" textAnchor="middle">
+                            #{index + 1} · {dayjs(entry.timestamp).format("DD.MM")}
+                        </text>
+                    )}
                 </g>
             ))}
             <line x1={box.left} y1={priceY(effectiveAverage)} x2={plotRight} y2={priceY(effectiveAverage)} stroke="var(--accent)" strokeWidth={1.5} strokeDasharray="6 5" />
