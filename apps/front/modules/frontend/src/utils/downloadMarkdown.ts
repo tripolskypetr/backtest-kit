@@ -40,6 +40,8 @@ export async function downloadMarkdown(content: string, fileName = "document.pdf
     for (const table of Array.from(element.querySelectorAll<HTMLElement>("table"))) {
         table.style.borderCollapse = "collapse";
         table.style.width = "100%";
+        table.style.tableLayout = "auto";
+        table.style.fontSize = "10px";
     }
     for (const cell of Array.from(element.querySelectorAll<HTMLElement>("th, td"))) {
         cell.style.border = "1px solid #ccc";
@@ -47,7 +49,10 @@ export async function downloadMarkdown(content: string, fileName = "document.pdf
         cell.style.textAlign = "left";
         cell.style.color = "#111";
         cell.style.background = "#fff";
-        cell.style.whiteSpace = "nowrap";
+        // Wide report tables wrap inside the page instead of running off its edge
+        cell.style.whiteSpace = "normal";
+        cell.style.wordBreak = "break-word";
+        cell.style.verticalAlign = "top";
     }
     for (const wrapper of Array.from(element.querySelectorAll<HTMLElement>("div"))) {
         wrapper.style.overflow = "visible";

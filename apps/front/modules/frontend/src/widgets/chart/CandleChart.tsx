@@ -29,6 +29,8 @@ interface ICandleChartProps {
     focus?: ICandleFocus | null;
     padBars?: number;
     height?: number;
+    /** Fill the flex parent: the chart follows the container's height as well as its width */
+    fill?: boolean;
     /** Receives the chart instance (Export image uses `takeScreenshot`) */
     apiRef?: MutableRefObject<IChartApi | null>;
     /** Number of candles inside the visible range, after every pan / pinch / resize */
@@ -56,7 +58,7 @@ const NO_MARKERS: ICandleMarker[] = [];
  * (the AutoSizer pattern); data, levels, markers and the focus window are applied to the live
  * instance, so a re-render never rebuilds the chart or drops the user's pan.
  */
-export const CandleChart = ({ candles, levels = NO_LEVELS, markers = NO_MARKERS, focus = null, padBars = 20, height = 260, apiRef, onVisibleCount }: ICandleChartProps) => {
+export const CandleChart = ({ candles, levels = NO_LEVELS, markers = NO_MARKERS, focus = null, padBars = 20, height = 260, fill = false, apiRef, onVisibleCount }: ICandleChartProps) => {
     const containerRef = useRef<HTMLDivElement>(null);
     const chartRef = useRef<IChartApi | null>(null);
     const seriesRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
@@ -101,7 +103,7 @@ export const CandleChart = ({ candles, levels = NO_LEVELS, markers = NO_MARKERS,
         }
         const chart = createChart(container, {
             width: container.clientWidth,
-            height,
+            height: fill ? container.clientHeight || height : height,
             layout: {
                 backgroundColor: COLORS.bg,
                 textColor: COLORS.text,
@@ -128,8 +130,9 @@ export const CandleChart = ({ candles, levels = NO_LEVELS, markers = NO_MARKERS,
                 priceFormatter: (price: number) =>
                     new Intl.NumberFormat("ru-RU", { minimumFractionDigits: 0, maximumFractionDigits: getPriceScale(price) }).format(price),
             },
+            // Drag pans, the wheel and pinch zoom; vertical touch drags still scroll the page
             handleScroll: { pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false, mouseWheel: false },
-            handleScale: { axisPressedMouseMove: true, mouseWheel: false, pinch: true },
+            handleScale: { axisPressedMouseMove: true, mouseWheel: true, pinch: true },
         });
         chartRef.current = chart;
         if (apiRef) {
@@ -173,14 +176,14 @@ export const CandleChart = ({ candles, levels = NO_LEVELS, markers = NO_MARKERS,
         };
         chart.timeScale().subscribeVisibleLogicalRangeChange(reportVisible);
 
-        // Width follows the container; the visible window is the user's once they touched it
+        // Size follows the container; the visible window is the user's once they touched it
         let sized = container.clientWidth > 0;
         const observer = new ResizeObserver(() => {
             const width = container.clientWidth;
             if (!width) {
                 return;
             }
-            chart.applyOptions({ width });
+            chart.applyOptions(fill ? { width, height: container.clientHeight || height } : { width });
             if (!sized) {
                 sized = true;
                 applyRange();
@@ -203,8 +206,10 @@ export const CandleChart = ({ candles, levels = NO_LEVELS, markers = NO_MARKERS,
     }, []);
 
     useEffect(() => {
-        chartRef.current?.applyOptions({ height });
-    }, [height]);
+        if (!fill) {
+            chartRef.current?.applyOptions({ height });
+        }
+    }, [height, fill]);
 
     // Data: the window is re-applied because new candles mean a new chart subject
     useEffect(() => {
@@ -274,7 +279,7 @@ export const CandleChart = ({ candles, levels = NO_LEVELS, markers = NO_MARKERS,
         series.setMarkers(list);
     }, [markers, candles]);
 
-    return <div ref={containerRef} style={{ width: "100%", height, borderRadius: 8, overflow: "hidden" }} />;
+    return <div ref={containerRef} style={fill ? { width: "100%", flex: 1, minHeight: 0, borderRadius: 8, overflow: "hidden" } : { width: "100%", height, borderRadius: 8, overflow: "hidden" }} />;
 };
 
 export default CandleChart;

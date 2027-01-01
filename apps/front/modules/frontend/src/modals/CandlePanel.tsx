@@ -68,7 +68,7 @@ export const CandlePanel = ({ symbol, interval, candles, error = null, onRetry, 
         if (!shown.length) {
             return <Empty>{describeMissingCandles(interval, focus)}</Empty>;
         }
-        return <CandleChart candles={shown} levels={levels} markers={markers} focus={focus} height={isMobile ? 220 : 360} onVisibleCount={setVisible} />;
+        return <CandleChart candles={shown} levels={levels} markers={markers} focus={focus} height={isMobile ? 220 : 360} fill onVisibleCount={setVisible} />;
     };
     return (
         <>
@@ -80,7 +80,7 @@ export const CandlePanel = ({ symbol, interval, candles, error = null, onRetry, 
                 )}
                 {!isMobile && legend}
             </div>
-            <div className="card" style={{ padding: isMobile ? "10px 12px" : "14px 16px", display: "flex", flexDirection: "column", gap: 10, minHeight: isMobile ? 240 : 380 }}>
+            <div className="card" style={{ padding: isMobile ? "10px 12px" : "14px 16px", display: "flex", flexDirection: "column", gap: 10, flex: 1, minHeight: isMobile ? 240 : 380 }}>
                 {renderChart()}
                 {isMobile && legend}
             </div>
