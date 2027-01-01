@@ -1,0 +1,658 @@
+[
+  {
+    "id": "a1f00001-0000-4000-8000-000000000001",
+    "signalId": "1b0cdc9a-438c-4000-ab7a-6e3b71306000",
+    "symbol": "ETHUSDT",
+    "strategyName": "main_strategy",
+    "exchangeName": "binance_exchange",
+    "frameName": "feb_2024_frame",
+    "status": "closed",
+    "position": "short",
+    "cost": 100,
+    "priceOpen": 51800,
+    "priceTakeProfit": 50246,
+    "priceStopLoss": 52836,
+    "originalPriceOpen": 51800,
+    "originalPriceTakeProfit": 50246,
+    "originalPriceStopLoss": 52836,
+    "totalEntries": 2,
+    "totalPartials": 1,
+    "partialExecuted": 25,
+    "minuteEstimatedTime": 1440,
+    "multiplier": 1,
+    "pnl": {
+      "pnlPercentage": 1.67,
+      "priceOpen": 51800,
+      "priceClose": 50934.76,
+      "pnlCost": 1.67,
+      "pnlEntries": 100
+    },
+    "scheduledAt": 1708388340000,
+    "pendingAt": 1708388340000,
+    "createdAt": 1708388340000,
+    "updatedAt": 1716164340000,
+    "timestamp": 1708388340000,
+    "_isScheduled": false,
+    "_entry": [
+      {
+        "price": 51800,
+        "cost": 100,
+        "timestamp": 1708388340000
+      },
+      {
+        "price": 52200,
+        "cost": 50,
+        "timestamp": 1708820340000,
+        "note": "ladder step 2"
+      }
+    ],
+    "_partial": [
+      {
+        "type": "profit",
+        "percent": 25,
+        "currentPrice": 50600,
+        "costBasisAtClose": 150,
+        "entryCountAtClose": 2,
+        "timestamp": 1711844340000,
+        "note": "RSI < 30"
+      }
+    ],
+    "_accruals": [
+      {
+        "type": "asset",
+        "amount": 0.00011,
+        "currentPrice": 51500,
+        "timestamp": 1710980340000,
+        "note": "Staking reward #1"
+      },
+      {
+        "type": "asset",
+        "amount": 0.00011,
+        "currentPrice": 51200,
+        "timestamp": 1713572340000,
+        "note": "Staking reward #2"
+      },
+      {
+        "type": "asset",
+        "amount": 0.00012,
+        "currentPrice": 50934.76,
+        "timestamp": 1716077940000,
+        "note": "Staking reward #3"
+      }
+    ],
+    "entries": [
+      {
+        "price": 51800,
+        "cost": 100,
+        "timestamp": 1708388340000
+      },
+      {
+        "price": 52200,
+        "cost": 50,
+        "timestamp": 1708820340000,
+        "note": "ladder step 2"
+      }
+    ],
+    "partials": [
+      {
+        "type": "profit",
+        "percent": 25,
+        "currentPrice": 50600,
+        "costBasisAtClose": 150,
+        "entryCountAtClose": 2,
+        "timestamp": 1711844340000,
+        "note": "RSI < 30"
+      }
+    ],
+    "accruals": [
+      {
+        "type": "asset",
+        "amount": 0.00011,
+        "currentPrice": 51500,
+        "timestamp": 1710980340000,
+        "note": "Staking reward #1"
+      },
+      {
+        "type": "asset",
+        "amount": 0.00011,
+        "currentPrice": 51200,
+        "timestamp": 1713572340000,
+        "note": "Staking reward #2"
+      },
+      {
+        "type": "asset",
+        "amount": 0.00012,
+        "currentPrice": 50934.76,
+        "timestamp": 1716077940000,
+        "note": "Staking reward #3"
+      }
+    ],
+    "_peak": {
+      "price": 51800,
+      "timestamp": 1708388340000,
+      "pnlPercentage": 0,
+      "pnlCost": 0
+    },
+    "_fall": {
+      "price": 51800,
+      "timestamp": 1708388340000,
+      "pnlPercentage": 0,
+      "pnlCost": 0
+    }
+  },
+  {
+    "id": "a1f00001-0000-4000-8000-000000000002",
+    "signalId": "1ded7c80-9180-4000-aafe-5c6882c4f000",
+    "symbol": "BTCUSDT",
+    "strategyName": "main_strategy",
+    "exchangeName": "binance_exchange",
+    "frameName": "feb_2024_frame",
+    "status": "closed",
+    "position": "long",
+    "cost": 100,
+    "priceOpen": 44950.99,
+    "priceTakeProfit": 46537.4497,
+    "priceStopLoss": 44278.3502,
+    "originalPriceOpen": 44950.99,
+    "originalPriceTakeProfit": 46537.4497,
+    "originalPriceStopLoss": 44278.3502,
+    "totalEntries": 2,
+    "totalPartials": 2,
+    "partialExecuted": 40,
+    "minuteEstimatedTime": 2880,
+    "multiplier": 1,
+    "pnl": {
+      "pnlPercentage": -1.2,
+      "priceOpen": 45181.99,
+      "priceClose": 44637.88,
+      "pnlCost": -1.2,
+      "pnlEntries": 200
+    },
+    "scheduledAt": 1707400980000,
+    "pendingAt": 1707400980000,
+    "createdAt": 1707400980000,
+    "updatedAt": 1707573780000,
+    "timestamp": 1707400980000,
+    "_isScheduled": false,
+    "_entry": [
+      {
+        "price": 44950,
+        "cost": 100,
+        "timestamp": 1707400980000
+      },
+      {
+        "price": 44700,
+        "cost": 100,
+        "timestamp": 1707400980000
+      }
+    ],
+    "_partial": [
+      {
+        "type": "loss",
+        "percent": 15,
+        "currentPrice": 44700,
+        "costBasisAtClose": 100,
+        "entryCountAtClose": 1,
+        "timestamp": 1707404580000
+      },
+      {
+        "type": "profit",
+        "percent": 25,
+        "currentPrice": 45120,
+        "costBasisAtClose": 200,
+        "entryCountAtClose": 2,
+        "timestamp": 1707404580000
+      }
+    ],
+    "_accruals": [
+      {
+        "type": "cash",
+        "amount": 1.25,
+        "currentPrice": 44637.88,
+        "timestamp": 1707487380000,
+        "note": "Quarterly dividend"
+      }
+    ],
+    "entries": [
+      {
+        "price": 44950,
+        "cost": 100,
+        "timestamp": 1707400980000
+      },
+      {
+        "price": 44700,
+        "cost": 100,
+        "timestamp": 1707400980000
+      }
+    ],
+    "partials": [
+      {
+        "type": "loss",
+        "percent": 15,
+        "currentPrice": 44700,
+        "costBasisAtClose": 100,
+        "entryCountAtClose": 1,
+        "timestamp": 1707404580000
+      },
+      {
+        "type": "profit",
+        "percent": 25,
+        "currentPrice": 45120,
+        "costBasisAtClose": 200,
+        "entryCountAtClose": 2,
+        "timestamp": 1707404580000
+      }
+    ],
+    "accruals": [
+      {
+        "type": "cash",
+        "amount": 1.25,
+        "currentPrice": 44637.88,
+        "timestamp": 1707487380000,
+        "note": "Quarterly dividend"
+      }
+    ],
+    "_peak": {
+      "price": 44950.99,
+      "timestamp": 1707400980000,
+      "pnlPercentage": 0,
+      "pnlCost": 0
+    },
+    "_fall": {
+      "price": 44950.99,
+      "timestamp": 1707400980000,
+      "pnlPercentage": 0,
+      "pnlCost": 0
+    }
+  },
+  {
+    "id": "a1f00001-0000-4000-8000-000000000003",
+    "signalId": "1fe39548-656a-4000-a9d5-f5b249afb000",
+    "symbol": "BTCUSDT",
+    "strategyName": "main_strategy",
+    "exchangeName": "binance_exchange",
+    "frameName": "feb_2024_frame",
+    "status": "closed",
+    "position": "long",
+    "cost": 100,
+    "priceOpen": 47378.01,
+    "priceTakeProfit": 48799.3503,
+    "priceStopLoss": 46430.4498,
+    "originalPriceOpen": 47378.01,
+    "originalPriceTakeProfit": 48799.3503,
+    "originalPriceStopLoss": 46430.4498,
+    "totalEntries": 1,
+    "totalPartials": 0,
+    "partialExecuted": 0,
+    "minuteEstimatedTime": 60,
+    "multiplier": 1,
+    "pnl": {
+      "pnlPercentage": -0.86,
+      "priceOpen": 47378.01,
+      "priceClose": 46971.35,
+      "pnlCost": -0.86,
+      "pnlEntries": 100
+    },
+    "scheduledAt": 1707494640000,
+    "pendingAt": 1707494640000,
+    "createdAt": 1707494640000,
+    "updatedAt": 1707498240000,
+    "timestamp": 1707494640000,
+    "_isScheduled": false,
+    "_entry": [
+      {
+        "price": 47378.01,
+        "cost": 100,
+        "timestamp": 1707494640000
+      }
+    ],
+    "_partial": [],
+    "_accruals": [],
+    "entries": [
+      {
+        "price": 47378.01,
+        "cost": 100,
+        "timestamp": 1707494640000
+      }
+    ],
+    "partials": [],
+    "accruals": [],
+    "_peak": {
+      "price": 47378.01,
+      "timestamp": 1707494640000,
+      "pnlPercentage": 0,
+      "pnlCost": 0
+    },
+    "_fall": {
+      "price": 47378.01,
+      "timestamp": 1707494640000,
+      "pnlPercentage": 0,
+      "pnlCost": 0
+    }
+  },
+  {
+    "id": "a1f00001-0000-4000-8000-000000000004",
+    "signalId": "3f12f184-80ef-4000-a258-5a8bd6cdb000",
+    "symbol": "BTCUSDT",
+    "strategyName": "main_strategy",
+    "exchangeName": "binance_exchange",
+    "frameName": "feb_2024_frame",
+    "status": "closed",
+    "position": "short",
+    "cost": 100,
+    "priceOpen": 42969.86,
+    "priceTakeProfit": 41680.7642,
+    "priceStopLoss": 43829.2572,
+    "originalPriceOpen": 42969.86,
+    "originalPriceTakeProfit": 41680.7642,
+    "originalPriceStopLoss": 43829.2572,
+    "totalEntries": 1,
+    "totalPartials": 0,
+    "partialExecuted": 0,
+    "minuteEstimatedTime": 60,
+    "multiplier": 1,
+    "pnl": {
+      "pnlPercentage": 1.83,
+      "priceOpen": 42969.86,
+      "priceClose": 42181.8,
+      "pnlCost": 1.83,
+      "pnlEntries": 100
+    },
+    "scheduledAt": 1707303720000,
+    "pendingAt": 1707304440000,
+    "createdAt": 1707304440000,
+    "updatedAt": 1707308040000,
+    "timestamp": 1707304440000,
+    "_isScheduled": false,
+    "_entry": [
+      {
+        "price": 42969.86,
+        "cost": 100,
+        "timestamp": 1707304440000
+      }
+    ],
+    "_partial": [],
+    "_accruals": [],
+    "entries": [
+      {
+        "price": 42969.86,
+        "cost": 100,
+        "timestamp": 1707304440000
+      }
+    ],
+    "partials": [],
+    "accruals": [],
+    "_peak": {
+      "price": 42969.86,
+      "timestamp": 1707304440000,
+      "pnlPercentage": 0,
+      "pnlCost": 0
+    },
+    "_fall": {
+      "price": 42969.86,
+      "timestamp": 1707304440000,
+      "pnlPercentage": 0,
+      "pnlCost": 0
+    }
+  },
+  {
+    "id": "a1f00001-0000-4000-8000-000000000005",
+    "signalId": "4ed8fdea-659f-4000-ae92-a00faa05e000",
+    "symbol": "BTCUSDT",
+    "strategyName": "main_strategy",
+    "exchangeName": "binance_exchange",
+    "frameName": "feb_2024_frame",
+    "status": "closed",
+    "position": "long",
+    "cost": 100,
+    "priceOpen": 51088,
+    "priceTakeProfit": 52620.64,
+    "priceStopLoss": 50066.24,
+    "originalPriceOpen": 51088,
+    "originalPriceTakeProfit": 52620.64,
+    "originalPriceStopLoss": 50066.24,
+    "totalEntries": 1,
+    "totalPartials": 0,
+    "partialExecuted": 0,
+    "minuteEstimatedTime": 60,
+    "multiplier": 1,
+    "pnl": {
+      "pnlPercentage": 1.79,
+      "priceOpen": 51088,
+      "priceClose": 52002.68,
+      "pnlCost": 1.79,
+      "pnlEntries": 100
+    },
+    "scheduledAt": 1708783560000,
+    "pendingAt": 1708784040000,
+    "createdAt": 1708784040000,
+    "updatedAt": 1708787640000,
+    "timestamp": 1708784040000,
+    "_isScheduled": false,
+    "_entry": [
+      {
+        "price": 51088,
+        "cost": 100,
+        "timestamp": 1708784040000
+      }
+    ],
+    "_partial": [],
+    "_accruals": [],
+    "entries": [
+      {
+        "price": 51088,
+        "cost": 100,
+        "timestamp": 1708784040000
+      }
+    ],
+    "partials": [],
+    "accruals": [],
+    "_peak": {
+      "price": 51088,
+      "timestamp": 1708784040000,
+      "pnlPercentage": 0,
+      "pnlCost": 0
+    },
+    "_fall": {
+      "price": 51088,
+      "timestamp": 1708784040000,
+      "pnlPercentage": 0,
+      "pnlCost": 0
+    }
+  },
+  {
+    "id": "a1f00001-0000-4000-8000-000000000006",
+    "signalId": "19bd9e5f-caa8-4000-ac20-6db27ffa9000",
+    "symbol": "BTCUSDT",
+    "strategyName": "main_strategy",
+    "exchangeName": "binance_exchange",
+    "frameName": "feb_2024_frame",
+    "status": "closed",
+    "position": "long",
+    "cost": 100,
+    "priceOpen": 44614.48,
+    "priceTakeProfit": 45952.9144,
+    "priceStopLoss": 43722.1904,
+    "originalPriceOpen": 44614.48,
+    "originalPriceTakeProfit": 45952.9144,
+    "originalPriceStopLoss": 43722.1904,
+    "totalEntries": 1,
+    "totalPartials": 0,
+    "partialExecuted": 0,
+    "minuteEstimatedTime": 60,
+    "multiplier": 1,
+    "pnl": {
+      "pnlPercentage": -1.71,
+      "priceOpen": 44614.48,
+      "priceClose": 43850.27,
+      "pnlCost": -1.71,
+      "pnlEntries": 100
+    },
+    "scheduledAt": 1707379260000,
+    "pendingAt": 1707379260000,
+    "createdAt": 1707379260000,
+    "updatedAt": 1707382860000,
+    "timestamp": 1707379260000,
+    "_isScheduled": false,
+    "_entry": [
+      {
+        "price": 44614.48,
+        "cost": 100,
+        "timestamp": 1707379260000
+      }
+    ],
+    "_partial": [],
+    "_accruals": [],
+    "entries": [
+      {
+        "price": 44614.48,
+        "cost": 100,
+        "timestamp": 1707379260000
+      }
+    ],
+    "partials": [],
+    "accruals": [],
+    "_peak": {
+      "price": 44614.48,
+      "timestamp": 1707379260000,
+      "pnlPercentage": 0,
+      "pnlCost": 0
+    },
+    "_fall": {
+      "price": 44614.48,
+      "timestamp": 1707379260000,
+      "pnlPercentage": 0,
+      "pnlCost": 0
+    }
+  },
+  {
+    "id": "a1f00001-0000-4000-8000-000000000007",
+    "signalId": "85bd54b6-b914-4000-a1f6-0b0894618000",
+    "symbol": "BTCUSDT",
+    "strategyName": "main_strategy",
+    "exchangeName": "binance_exchange",
+    "frameName": "feb_2024_frame",
+    "status": "closed",
+    "position": "long",
+    "cost": 100,
+    "priceOpen": 48604,
+    "priceTakeProfit": 50062.12,
+    "priceStopLoss": 47631.92,
+    "originalPriceOpen": 48604,
+    "originalPriceTakeProfit": 50062.12,
+    "originalPriceStopLoss": 47631.92,
+    "totalEntries": 1,
+    "totalPartials": 0,
+    "partialExecuted": 0,
+    "minuteEstimatedTime": 60,
+    "multiplier": 1,
+    "pnl": {
+      "pnlPercentage": 2.89,
+      "priceOpen": 48604,
+      "priceClose": 50009.36,
+      "pnlCost": 2.89,
+      "pnlEntries": 100
+    },
+    "scheduledAt": 1707699000000,
+    "pendingAt": 1707699000000,
+    "createdAt": 1707699000000,
+    "updatedAt": 1707702600000,
+    "timestamp": 1707699000000,
+    "_isScheduled": false,
+    "_entry": [
+      {
+        "price": 48604,
+        "cost": 100,
+        "timestamp": 1707699000000
+      }
+    ],
+    "_partial": [],
+    "_accruals": [],
+    "entries": [
+      {
+        "price": 48604,
+        "cost": 100,
+        "timestamp": 1707699000000
+      }
+    ],
+    "partials": [],
+    "accruals": [],
+    "_peak": {
+      "price": 48604,
+      "timestamp": 1707699000000,
+      "pnlPercentage": 0,
+      "pnlCost": 0
+    },
+    "_fall": {
+      "price": 48604,
+      "timestamp": 1707699000000,
+      "pnlPercentage": 0,
+      "pnlCost": 0
+    }
+  },
+  {
+    "id": "a1f00001-0000-4000-8000-000000000008",
+    "signalId": "724f8c3c-8b8d-4000-a694-f8c99a049000",
+    "symbol": "BTCUSDT",
+    "strategyName": "main_strategy",
+    "exchangeName": "binance_exchange",
+    "frameName": "feb_2024_frame",
+    "status": "closed",
+    "position": "short",
+    "cost": 100,
+    "priceOpen": 50957.94,
+    "priceTakeProfit": 49429.2018,
+    "priceStopLoss": 51977.0988,
+    "originalPriceOpen": 50957.94,
+    "originalPriceTakeProfit": 49429.2018,
+    "originalPriceStopLoss": 51977.0988,
+    "totalEntries": 1,
+    "totalPartials": 0,
+    "partialExecuted": 0,
+    "minuteEstimatedTime": 60,
+    "multiplier": 1,
+    "pnl": {
+      "pnlPercentage": -0.64,
+      "priceOpen": 50957.94,
+      "priceClose": 51284.55,
+      "pnlCost": -0.64,
+      "pnlEntries": 100
+    },
+    "scheduledAt": 1708548600000,
+    "pendingAt": 1708549140000,
+    "createdAt": 1708549140000,
+    "updatedAt": 1708552740000,
+    "timestamp": 1708549140000,
+    "_isScheduled": false,
+    "_entry": [
+      {
+        "price": 50957.94,
+        "cost": 100,
+        "timestamp": 1708549140000
+      }
+    ],
+    "_partial": [],
+    "_accruals": [],
+    "entries": [
+      {
+        "price": 50957.94,
+        "cost": 100,
+        "timestamp": 1708549140000
+      }
+    ],
+    "partials": [],
+    "accruals": [],
+    "_peak": {
+      "price": 50957.94,
+      "timestamp": 1708549140000,
+      "pnlPercentage": 0,
+      "pnlCost": 0
+    },
+    "_fall": {
+      "price": 50957.94,
+      "timestamp": 1708549140000,
+      "pnlPercentage": 0,
+      "pnlCost": 0
+    }
+  }
+]

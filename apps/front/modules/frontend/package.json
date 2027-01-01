@@ -1,0 +1,43 @@
+{
+  "name": "@backtest-kit/ui-frontend",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "start": "cross-env NODE_ENV=development CC_ENABLE_MOCK=1 vite --host 0.0.0.0 --port 3000",
+    "dev": "vite --host 0.0.0.0 --port 3000",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@mantine/core": "7.12.2",
+    "@mantine/hooks": "7.12.2",
+    "dayjs": "1.11.13",
+    "di-kit": "1.1.1",
+    "functools-kit": "5.0.0",
+    "html2pdf.js": "0.10.3",
+    "lightweight-charts": "3.3.0",
+    "markdown-it": "14.1.0",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "react-router-dom": "6.30.6",
+    "sanitize-html": "2.17.2"
+  },
+  "devDependencies": {
+    "@fontsource/intel-one-mono": "^6.0.3",
+    "@tanstack/react-virtual": "^3.15.7",
+    "@types/markdown-it": "14.1.2",
+    "@types/node": "22.5.4",
+    "@types/react": "18.3.11",
+    "@types/react-dom": "18.3.0",
+    "@types/sanitize-html": "2.16.0",
+    "@vitejs/plugin-react-swc": "3.7.0",
+    "backtest-kit": "24.5.0",
+    "cross-env": "7.0.3",
+    "postcss": "8.4.47",
+    "postcss-preset-mantine": "1.17.0",
+    "postcss-simple-vars": "7.0.1",
+    "typescript": "5.6.2",
+    "vite": "5.4.7"
+  }
+}

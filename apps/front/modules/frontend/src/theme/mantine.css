@@ -1,0 +1,155 @@
+/* Read-only field anatomy of the detail views: label 14/500, field 36px, radius 4 */
+
+.mantine-InputWrapper-label {
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--text);
+    line-height: 1.55;
+    margin-bottom: 5px;
+}
+
+.mantine-Input-input {
+    height: 36px;
+    min-height: 36px;
+    background: var(--panel-3);
+    border: 1px solid var(--border-3);
+    border-radius: var(--radius-field);
+    color: var(--text);
+    font-size: 14px;
+}
+
+.mantine-Textarea-input {
+    height: auto;
+}
+
+.mantine-Input-input:focus,
+.mantine-Input-input:focus-within {
+    border-color: var(--accent);
+}
+
+.mantine-Input-input[readonly] {
+    cursor: default;
+}
+
+.mantine-Input-input.mono {
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+}
+
+.mantine-Input-section {
+    color: var(--text-2);
+}
+
+.mantine-Fieldset-root {
+    margin: 0;
+    padding: 16px;
+    border: 1px solid var(--border-3);
+    border-radius: var(--radius-field);
+    background: transparent;
+    min-width: 0;
+}
+
+.mantine-Fieldset-legend {
+    padding: 0 6px;
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--text);
+}
+
+.field-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+    gap: 16px;
+}
+
+.field-grid.one {
+    grid-template-columns: 1fr;
+}
+
+@media (max-width: 768px) {
+    .field-grid {
+        grid-template-columns: 1fr 1fr;
+        gap: 12px;
+    }
+
+    .field-grid.one {
+        grid-template-columns: 1fr;
+    }
+
+    .mantine-Input-input.mono {
+        font-size: 12.5px;
+    }
+}
+
+/* Overlays */
+
+.mantine-Modal-content,
+.mantine-Drawer-content {
+    background: var(--panel-2);
+    border: 1px solid var(--border-3);
+    color: var(--text);
+}
+
+.mantine-Modal-overlay,
+.mantine-Drawer-overlay {
+    background: var(--overlay);
+}
+
+.mantine-Popover-dropdown,
+.mantine-Menu-dropdown,
+.mantine-Combobox-dropdown {
+    background: var(--panel-2);
+    border: 1px solid var(--border-3);
+    color: var(--text);
+}
+
+.mantine-Menu-item {
+    color: var(--text);
+    font-size: 13px;
+}
+
+.mantine-Menu-item:hover {
+    background: var(--raised);
+}
+
+.mantine-Combobox-option {
+    font-size: 13px;
+}
+
+.mantine-Combobox-option[data-combobox-selected] {
+    background: var(--raised);
+}
+
+/* Stepper of the manual control wizards */
+
+.mantine-Stepper-stepIcon {
+    background: var(--panel);
+    border-color: var(--border-3);
+    color: var(--text-2);
+}
+
+.mantine-Stepper-stepIcon[data-progress],
+.mantine-Stepper-stepIcon[data-completed] {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--bg);
+}
+
+.mantine-Stepper-separator {
+    background: var(--border-3);
+}
+
+.mantine-Stepper-separator[data-active] {
+    background: var(--accent);
+}
+
+.mantine-Stepper-stepLabel {
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.mantine-Stepper-stepDescription {
+    color: var(--text-3);
+    font-size: 11.5px;
+}

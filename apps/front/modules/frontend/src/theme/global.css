@@ -1,0 +1,756 @@
+* {
+    box-sizing: border-box;
+}
+
+html {
+    background: var(--bg);
+    color-scheme: dark;
+}
+
+body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 14px;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+}
+
+a {
+    color: var(--accent);
+}
+
+a:hover {
+    color: var(--accent-hover);
+}
+
+button {
+    font-family: inherit;
+}
+
+*::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+}
+
+*::-webkit-scrollbar-thumb {
+    background: var(--border-3);
+    border-radius: 4px;
+}
+
+*::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.mono {
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+}
+
+.k {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--text-3);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+}
+
+.card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+}
+
+/* Buttons */
+
+.btn {
+    height: 44px;
+    padding: 0 16px;
+    border-radius: var(--radius-btn);
+    border: 1px solid var(--border-2);
+    background: var(--panel);
+    color: var(--text);
+    font: 500 13px var(--font);
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    text-decoration: none;
+    white-space: nowrap;
+}
+
+.btn svg {
+    width: 16px;
+    height: 16px;
+    flex: 0 0 16px;
+}
+
+.btn:hover,
+.ib:hover {
+    background: var(--raised);
+    color: var(--text);
+}
+
+.btn.p {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--bg);
+}
+
+.btn.p:hover {
+    background: var(--accent-hover);
+    color: var(--bg);
+}
+
+.btn:disabled,
+.ib:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+
+.btn.on {
+    background: var(--raised);
+    color: #fff;
+}
+
+.ib {
+    width: 44px;
+    height: 44px;
+    border-radius: var(--radius-btn);
+    border: 1px solid var(--border-2);
+    background: var(--panel);
+    color: var(--text-2);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+    position: relative;
+    flex: 0 0 auto;
+    text-decoration: none;
+}
+
+.ib svg {
+    width: 18px;
+    height: 18px;
+}
+
+.ib.g {
+    border-color: transparent;
+    background: transparent;
+}
+
+.ib.sm {
+    width: 36px;
+    height: 36px;
+}
+
+/* Segments (Backtest / Live, intervals) */
+
+.seg-group {
+    display: inline-flex;
+    gap: 2px;
+    background: var(--panel);
+    border: 1px solid var(--border-2);
+    border-radius: var(--radius-btn);
+    padding: 3px;
+}
+
+.seg {
+    height: 36px;
+    padding: 0 14px;
+    border: 0;
+    border-radius: var(--radius-chip);
+    background: transparent;
+    color: var(--text-2);
+    font: 600 12.5px var(--font);
+    cursor: pointer;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+}
+
+.seg.on {
+    background: var(--raised);
+    color: #fff;
+}
+
+/* Tabs */
+
+.tab {
+    height: 44px;
+    padding: 0 4px;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    background: transparent;
+    color: var(--text-2);
+    font: 600 13px var(--font);
+    cursor: pointer;
+    margin-bottom: -1px;
+    white-space: nowrap;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.tab.on {
+    color: #fff;
+    border-bottom-color: var(--accent);
+}
+
+.tabs {
+    display: flex;
+    gap: 4px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    border-bottom: 1px solid var(--border);
+}
+
+.tabs::-webkit-scrollbar {
+    display: none;
+}
+
+.tabs .tab {
+    flex: 0 0 auto;
+    padding: 0 8px;
+}
+
+/* Chips row that scrolls horizontally on mobile */
+
+.chips {
+    display: flex;
+    gap: 8px;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
+.chips::-webkit-scrollbar {
+    display: none;
+}
+
+.chips .btn {
+    flex: 0 0 auto;
+    height: 36px;
+    padding: 0 12px;
+    border-radius: 18px;
+}
+
+/* Tables */
+
+.t {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    overflow: clip;
+}
+
+.t th {
+    text-align: left;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--text-3);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border);
+    white-space: nowrap;
+}
+
+.t td {
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--border-row);
+    font-size: 13px;
+    vertical-align: middle;
+}
+
+.t tbody tr:last-child td {
+    border-bottom: 0;
+}
+
+.t tbody tr:hover td {
+    background: var(--panel-3);
+}
+
+/* Symbol groups of Portfolio Overview: the group head and the table head stay put while the rows scroll.
+   `clip` keeps the rounded corners without making the card a scroll container (that would pin sticky to the card) */
+.group-sticky {
+    overflow: clip;
+}
+
+.group-sticky .scroll-x {
+    overflow: visible;
+}
+
+.group-sticky .group-head {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--panel);
+}
+
+.group-sticky thead th {
+    position: sticky;
+    top: 53px;
+    z-index: 1;
+    background: var(--panel);
+}
+
+@media (max-width: 768px) {
+    .group-head-mobile {
+        position: sticky;
+        top: 0;
+        z-index: 2;
+        background: var(--bg);
+        padding: 6px 0;
+    }
+}
+
+/* Open (still pending) positions: the amber tint of the original UI's pending rows */
+.t tbody tr.row-open td,
+.row-open {
+    background: rgba(255, 196, 0, 0.14);
+}
+
+.t tbody tr.row-open:hover td,
+.row-open:hover {
+    background: rgba(255, 196, 0, 0.22);
+}
+
+.card.row-open {
+    border-color: rgba(255, 196, 0, 0.4);
+}
+
+.t tbody tr.clickable {
+    cursor: pointer;
+}
+
+/* Block-level link rows (Dashboard success rates): plain text, highlighted on hover.
+   The highlight grows outward with a shadow, so the row never gets wider than its scroller */
+.link-row {
+    color: inherit;
+    text-decoration: none;
+    border-radius: 8px;
+    padding: 4px 0;
+}
+
+.link-row:hover,
+.link-row:focus-visible {
+    background: var(--raised);
+    box-shadow: 0 0 0 6px var(--raised);
+}
+
+/* Symbol cell that links out of a row which has its own click (Dashboard › Signals) */
+.link-cell:hover,
+.link-cell:focus-visible {
+    color: var(--accent);
+}
+
+/* Navigation */
+
+.nav {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.nav a {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 10px;
+    min-height: 44px;
+    border-radius: var(--radius-btn);
+    color: var(--text-2);
+    text-decoration: none;
+    font-size: 13.5px;
+    font-weight: 500;
+}
+
+.nav a:hover {
+    background: var(--panel-3);
+    color: var(--text);
+}
+
+.nav a.on {
+    background: var(--raised);
+    color: #fff;
+}
+
+.nav a.on svg {
+    color: var(--accent);
+}
+
+.nav svg,
+.sec svg {
+    width: 18px;
+    height: 18px;
+    flex: 0 0 18px;
+}
+
+.nav-group {
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--text-4);
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    padding: 14px 10px 6px;
+}
+
+.nav-group.first {
+    padding-top: 4px;
+}
+
+.bnav {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    height: var(--bnav-h);
+    background: var(--panel-2);
+    border-top: 1px solid var(--border-nav);
+}
+
+.bnav a,
+.bnav button {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    color: var(--text-3);
+    text-decoration: none;
+    font-size: 10.5px;
+    font-weight: 600;
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+    font-family: var(--font);
+}
+
+.bnav a.on {
+    color: var(--accent);
+}
+
+.bnav svg {
+    width: 22px;
+    height: 22px;
+    flex: 0 0 22px;
+}
+
+/* Section cards of Home */
+
+.sec {
+    display: flex;
+    gap: 12px;
+    padding: 14px;
+    text-decoration: none;
+    color: var(--text);
+    min-height: 44px;
+}
+
+.sec:hover {
+    border-color: var(--border-3);
+    color: var(--text);
+}
+
+/* Chips */
+
+.chip {
+    display: inline-flex;
+    align-items: center;
+    height: 22px;
+    padding: 0 8px;
+    border-radius: var(--radius-chip);
+    background: var(--raised);
+    color: var(--text-2);
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.chip.mono {
+    font-weight: 700;
+    letter-spacing: 0.04em;
+}
+
+.chip.long {
+    background: var(--long-bg);
+    color: var(--long);
+}
+
+.chip.short {
+    background: var(--short-bg);
+    color: var(--short);
+}
+
+.chip.profit {
+    background: var(--profit-bg);
+    color: var(--profit);
+}
+
+.chip.loss {
+    background: var(--loss-bg);
+    color: var(--loss);
+}
+
+.chip.warn {
+    background: var(--warn-bg);
+    color: var(--warn);
+}
+
+.chip.accent {
+    background: var(--raised);
+    color: var(--accent);
+}
+
+/* Text tones */
+
+.tone-profit {
+    color: var(--profit);
+}
+
+.tone-loss {
+    color: var(--loss);
+}
+
+.tone-long {
+    color: var(--long);
+}
+
+.tone-short,
+.tone-warn {
+    color: var(--short);
+}
+
+.tone-accent {
+    color: var(--accent);
+}
+
+.muted {
+    color: var(--text-2);
+}
+
+.dim {
+    color: var(--text-3);
+}
+
+/* Page scaffolding */
+
+.page {
+    padding: 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    min-width: 0;
+}
+
+/* List pages: head and filters stay, `.page-scroll` (or a VirtualList) scrolls */
+.page.page-fixed {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.page-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+}
+
+/* Rows of a scrolling region keep their height instead of shrinking into the viewport */
+.page-scroll > * {
+    flex-shrink: 0;
+}
+
+/* Side-by-side columns that scroll on their own (runs + report, tree + preview, positions + detail) */
+.page-columns {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    gap: 16px;
+    align-items: stretch;
+}
+
+.page-columns > * {
+    min-height: 0;
+}
+
+.page-head {
+    display: flex;
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 16px;
+}
+
+.page-title {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    flex: 1 1 360px;
+    min-width: 0;
+}
+
+.page-title h1 {
+    margin: 0;
+    font-size: 24px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1.2;
+}
+
+.page-sub {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    font-size: 12.5px;
+    color: var(--text-2);
+}
+
+.page-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr));
+    gap: 12px;
+}
+
+.kpi {
+    padding: 16px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+}
+
+.kpi .v {
+    font-size: 28px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    line-height: 1.1;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.kpi .d {
+    font-size: 12px;
+    color: var(--text-2);
+}
+
+.card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--border);
+}
+
+.card-head .title {
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.scroll-x {
+    overflow-x: auto;
+}
+
+.pager {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 16px;
+    border-top: 1px solid var(--border);
+}
+
+.empty {
+    padding: 32px 16px;
+    text-align: center;
+    color: var(--text-3);
+    font-size: 13px;
+}
+
+.pill {
+    display: flex;
+    align-items: center;
+    height: 44px;
+    border: 1px solid var(--border-2);
+    border-radius: var(--radius-btn);
+    background: var(--panel);
+    font-size: 12px;
+    color: var(--text-2);
+    padding: 0 4px;
+}
+
+.pill > span {
+    padding: 0 12px;
+    border-right: 1px solid var(--border-2);
+    white-space: nowrap;
+}
+
+.pill > span:last-child {
+    border-right: 0;
+}
+
+.tag {
+    padding: 3px 8px;
+    border-radius: var(--radius-chip);
+    background: var(--raised);
+    color: var(--text);
+}
+
+/* Mobile */
+
+@media (max-width: 768px) {
+    .page {
+        padding: 16px;
+        gap: 14px;
+    }
+
+    .page-title h1 {
+        font-size: 22px;
+    }
+
+    .page-sub {
+        font-size: 12px;
+        gap: 6px;
+    }
+
+    .page-actions {
+        width: 100%;
+    }
+
+    .page-actions .btn {
+        flex: 1;
+        justify-content: center;
+    }
+
+    .kpi-grid {
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+    }
+
+    .kpi {
+        padding: 12px 14px;
+        gap: 4px;
+    }
+
+    .kpi .v {
+        font-size: 24px;
+    }
+
+    .kpi .d {
+        font-size: 11.5px;
+        line-height: 1.35;
+    }
+
+    .tabs,
+    .chips {
+        margin: 0 -16px;
+        padding: 0 16px;
+    }
+}

@@ -4,7 +4,7 @@
 
 > **The only trading engine for Node.js capable of running enterprise-grade quant strategies** — backtest, paper and live from the same code, zero changes between modes. Crypto, forex, DEX, spot or futures and anything that pays while you hold it: dividend stocks and ETFs, REITs, bond coupons, staked or yield-bearing crypto, perpetual futures with funding. Even real estate fits: the engine only needs a price series and the cash the asset throws off, so a flat with its rent backtests like a dividend stock. See [reference implementation](https://github.com/tripolskypetr/backtest-kit/tree/master/example)
 
-![screenshot](https://raw.githubusercontent.com/tripolskypetr/backtest-kit/HEAD/assets/screenshots/screenshot16.png)
+![screenshot](https://raw.githubusercontent.com/tripolskypetr/backtest-kit/HEAD/assets/screen/backtest-kit-ui-collage.png)
 
 [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/tripolskypetr/backtest-kit)
 [![npm](https://img.shields.io/npm/v/backtest-kit.svg?style=flat-square)](https://npmjs.org/package/backtest-kit)
@@ -736,8 +736,15 @@ Compose computations as a typed DAG; resolved in topological order with `Promise
 npm install @backtest-kit/graph backtest-kit
 ```
 
+### `@backtest-kit/ui2` — [npm](https://www.npmjs.com/package/@backtest-kit/ui2)
+The redesigned dashboard from the collage above: desktop and mobile layouts, one Backtest / Live switch, portfolio and KPI boards, candlestick charts with signal overlays, notifications, heatmap, markdown reports, dump explorer and manual control. Same backend and API as `@backtest-kit/ui`.
+```typescript
+import { serve } from '@backtest-kit/ui2';
+serve('0.0.0.0', 60050);   // http://localhost:60050
+```
+
 ### `@backtest-kit/ui` — [npm](https://www.npmjs.com/package/@backtest-kit/ui)
-React/MUI dashboard with Lightweight Charts: live signal-lifecycle state-machine view, per-signal inspection, risk/partial/trailing/breakeven views, manual control, Pine editor.
+Classic edition: the vanilla Windows XP design for traders who prefer the classic MetaTrader look. React/MUI dashboard with Lightweight Charts: live signal-lifecycle state-machine view, per-signal inspection, risk/partial/trailing/breakeven views, manual control, Pine editor.
 ```typescript
 import { serve } from '@backtest-kit/ui';
 serve('0.0.0.0', 60050);   // http://localhost:60050

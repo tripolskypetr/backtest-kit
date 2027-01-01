@@ -1,0 +1,107 @@
+.shell {
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
+    display: flex;
+    background: var(--bg);
+    color: var(--text);
+}
+
+.sidebar {
+    width: var(--sidebar-w);
+    flex: 0 0 var(--sidebar-w);
+    background: var(--panel-2);
+    border-right: 1px solid var(--border-nav);
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 14px 12px 18px;
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    overflow-y: auto;
+    scrollbar-width: none;
+}
+
+.sidebar::-webkit-scrollbar {
+    display: none;
+}
+
+.brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 4px 6px;
+    text-decoration: none;
+    color: var(--text);
+}
+
+.brand:hover {
+    color: var(--text);
+}
+
+.shell-content {
+    flex: 1 1 560px;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.header {
+    min-height: var(--header-h);
+    border-bottom: 1px solid var(--border-nav);
+    background: var(--panel-2);
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 10px 24px;
+    flex: 0 0 auto;
+    z-index: 20;
+}
+
+/* The page area is the scroller; list pages (`.page-fixed`) scroll inside their own region instead */
+.shell-main {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+}
+
+/* Mobile */
+
+.shell-mobile {
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg);
+    color: var(--text);
+}
+
+.appbar {
+    flex: 0 0 auto;
+    z-index: 20;
+    background: var(--panel-2);
+    border-bottom: 1px solid var(--border-nav);
+}
+
+.appbar > div:last-child::-webkit-scrollbar {
+    display: none;
+}
+
+.shell-mobile .shell-main {
+    padding-bottom: var(--bnav-h);
+}
+
+.bnav-fixed {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 20;
+}
