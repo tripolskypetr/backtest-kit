@@ -1,0 +1,45 @@
+:root {
+    --bg: #0b0e14;
+    --panel: #121722;
+    --panel-2: #0e121a;
+    --panel-3: #151b27;
+    --raised: #1a2234;
+    --border: #1e2634;
+    --border-2: #232c3b;
+    --border-3: #2b3649;
+    --border-row: #1a2130;
+    --border-nav: #1c2432;
+    --text: #e6eaf2;
+    --text-2: #a3acbf;
+    --text-3: #7c869c;
+    --text-4: #5e6982;
+    --accent: #7c8cff;
+    --accent-hover: #a5b0ff;
+    --profit: #3ddc97;
+    --profit-bg: #12301f;
+    --loss: #ff7b7b;
+    --loss-bg: #3a1a1a;
+    --long: #5aa9ff;
+    --long-bg: #14263d;
+    --short: #f5a524;
+    --short-bg: #3a2a12;
+    --warn: #f5a524;
+    --warn-bg: #3a2a12;
+    --overlay: rgba(6, 9, 15, 0.72);
+
+    --font: Inter, system-ui, sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, monospace;
+
+    --radius-card: 12px;
+    --radius-btn: 8px;
+    --radius-chip: 6px;
+    --radius-field: 4px;
+
+    --sidebar-w: 232px;
+    --header-h: 64px;
+    --appbar-h: 56px;
+    --bnav-h: 64px;
+    --drawer-w: 300px;
+    --wizard-w: 460px;
+    --modal-w: 1200px;
+}

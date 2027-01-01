@@ -1,0 +1,22 @@
+.spinner {
+    display: inline-block;
+    border-radius: 50%;
+    border: 2px solid var(--border-3);
+    border-top-color: var(--accent);
+    animation: spinner-rotate 0.9s linear infinite;
+}
+
+.spinner-fill {
+    flex: 1;
+    min-height: 160px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+}
+
+@keyframes spinner-rotate {
+    to {
+        transform: rotate(360deg);
+    }
+}
