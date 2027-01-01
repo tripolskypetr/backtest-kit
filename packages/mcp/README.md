@@ -4,6 +4,8 @@
 
 > Model Context Protocol server for [backtest-kit](https://www.npmjs.com/package/backtest-kit). Lets an LLM agent (Claude, or any MCP client) watch your live trading portfolio and open, average or close positions — through **five guarded tools**, while the trading engine keeps every level, limit and validation on its side.
 
+![screenshot](https://raw.githubusercontent.com/tripolskypetr/backtest-kit/HEAD/assets/screen/backtest-kit-ui-collage.png)
+
 [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/tripolskypetr/backtest-kit)
 [![npm](https://img.shields.io/npm/v/@backtest-kit/mcp.svg?style=flat-square)](https://npmjs.org/package/@backtest-kit/mcp)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.0+-blue)]()
