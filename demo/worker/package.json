@@ -7,6 +7,6 @@
     "start:intervals": "CACHE_LIST=1m,15m node ./src/index.mjs"
   },
   "dependencies": {
-    "backtest-kit": "24.5.0"
+    "backtest-kit": "25.0.0"
   }
 }
