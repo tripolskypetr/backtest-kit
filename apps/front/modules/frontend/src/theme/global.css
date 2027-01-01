@@ -272,6 +272,40 @@ button {
     background: var(--panel-3);
 }
 
+/* Symbol groups of Portfolio Overview: the group head and the table head stay put while the rows scroll.
+   `clip` keeps the rounded corners without making the card a scroll container (that would pin sticky to the card) */
+.group-sticky {
+    overflow: clip;
+}
+
+.group-sticky .scroll-x {
+    overflow: visible;
+}
+
+.group-sticky .group-head {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--panel);
+}
+
+.group-sticky thead th {
+    position: sticky;
+    top: 53px;
+    z-index: 1;
+    background: var(--panel);
+}
+
+@media (max-width: 768px) {
+    .group-head-mobile {
+        position: sticky;
+        top: 0;
+        z-index: 2;
+        background: var(--bg);
+        padding: 6px 0;
+    }
+}
+
 /* Open (still pending) positions: the amber tint of the original UI's pending rows */
 .t tbody tr.row-open td,
 .row-open {

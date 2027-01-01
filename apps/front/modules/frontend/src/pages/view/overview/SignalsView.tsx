@@ -171,7 +171,7 @@ export const SignalsView = ({ rows }: ISignalsViewProps) => {
                     const { items, from, visible, pager } = paginate(group);
                     return (
                         <div key={group.symbol} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                            <div className="group-head-mobile" style={{ display: "flex", alignItems: "center", gap: 10 }}>
                                 <SymbolCell symbol={group.symbol} meta={symbolMap?.[group.symbol]} iconOnly size={26} />
                                 <span style={{ fontSize: 14, fontWeight: 600 }}>{symbolMap?.[group.symbol]?.displayName || group.symbol}</span>
                                 <span className="mono" style={{ fontSize: 12, color: "var(--text-3)" }}>{group.symbol}</span>
@@ -248,8 +248,8 @@ export const SignalsView = ({ rows }: ISignalsViewProps) => {
             {visibleGroups.map((group) => {
                 const { items, from, visible, pager } = paginate(group);
                 return (
-                    <div key={group.symbol} className="card" style={{ overflow: "hidden" }}>
-                        <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 16px", borderBottom: "1px solid var(--border)" }}>
+                    <div key={group.symbol} className="card group-sticky">
+                        <div className="group-head" style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 16px", borderBottom: "1px solid var(--border)" }}>
                             <SymbolCell symbol={group.symbol} meta={symbolMap?.[group.symbol]} iconOnly size={28} />
                             <span style={{ fontSize: 14, fontWeight: 600 }}>{symbolMap?.[group.symbol]?.displayName || group.symbol}</span>
                             <span className="mono" style={{ fontSize: 12, color: "var(--text-3)" }}>{group.symbol}</span>
@@ -257,7 +257,8 @@ export const SignalsView = ({ rows }: ISignalsViewProps) => {
                             <span className="mono" style={{ fontSize: 12, color: "var(--text-2)" }}>{renderCount(group, visible)}</span>
                         </div>
                         <div className="scroll-x">
-                            <table className="t" style={{ minWidth: 1100 }}>
+                            {/* Fixed column shares instead of a 1100 px floor: no inner scroller, so the heads can stick to the page */}
+                            <table className="t" style={{ width: "100%", tableLayout: "fixed" }}>
                                 <thead>
                                     <tr>
                                         <th style={{ width: "5%" }}>#</th>
