@@ -24,6 +24,9 @@ import { downloadText } from "../../utils/download";
 import { formatFixed, formatPercent } from "../../utils/format";
 import type { StatusInfoModel } from "../../model/StatusInfo.model";
 
+/** Portfolio Overview › Signals filtered to one symbol */
+const signalsOf = (symbol: string) => `/overview/signals?symbol=${encodeURIComponent(symbol)}`;
+
 interface IMainData {
     status: StatusInfoModel;
     heat: HeatmapStatisticsModel;
@@ -194,7 +197,7 @@ export const MainPage = () => {
                                 </AppLink>
                             </div>
                             {status.symbols.map((row) => (
-                                <div key={row.symbol} className="card" style={{ padding: "12px 14px", display: "flex", flexDirection: "column", gap: 10 }}>
+                                <AppLink key={row.symbol} to={signalsOf(row.symbol)} className="card" style={{ padding: "12px 14px", display: "flex", flexDirection: "column", gap: 10, color: "inherit", textDecoration: "none" }}>
                                     <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                                         <SymbolCell symbol={row.symbol} meta={symbolMap?.[row.symbol]} />
                                         <span style={{ flex: 1 }} />
@@ -224,7 +227,7 @@ export const MainPage = () => {
                                             <span className="mono">{row.totalTrades}</span>
                                         </span>
                                     </div>
-                                </div>
+                                </AppLink>
                             ))}
                         </>
                     ) : (
@@ -250,7 +253,13 @@ export const MainPage = () => {
                                     </thead>
                                     <tbody>
                                         {status.symbols.map((row) => (
-                                            <tr key={row.symbol}>
+                                            <tr
+                                                key={row.symbol}
+                                                className="clickable"
+                                                tabIndex={0}
+                                                onClick={() => ioc.routerService.push(signalsOf(row.symbol))}
+                                                onKeyDown={(event) => event.key === "Enter" && ioc.routerService.push(signalsOf(row.symbol))}
+                                            >
                                                 <td>
                                                     <SymbolCell symbol={row.symbol} meta={symbolMap?.[row.symbol]} />
                                                 </td>

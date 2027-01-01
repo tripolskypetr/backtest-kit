@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import type { IStorageSignalRow } from "backtest-kit";
 import dayjs from "dayjs";
 
@@ -24,12 +25,27 @@ const PAGE_MOBILE = 4;
 
 const ALL = "__all__";
 
-/** Closed signals grouped by symbol with a symbol filter and client-side paging per group */
+/** Closed signals grouped by symbol with a symbol filter (`?symbol=`, so Home can link into it) and client-side paging per group */
 export const SignalsView = ({ rows }: ISignalsViewProps) => {
     const isMobile = useIsMobile();
     const { data: symbolMap } = useSymbolMap();
-    const [filter, setFilter] = useState<string>(ALL);
+    const [searchParams, setSearchParams] = useSearchParams();
+    const requested = searchParams.get("symbol") || ALL;
     const [pages, setPages] = useState<Record<string, number>>({});
+
+    const setFilter = (symbol: string) =>
+        setSearchParams(
+            (params) => {
+                const next = new URLSearchParams(params);
+                if (symbol === ALL) {
+                    next.delete("symbol");
+                } else {
+                    next.set("symbol", symbol);
+                }
+                return next;
+            },
+            { replace: true },
+        );
 
     const pageSize = isMobile ? PAGE_MOBILE : PAGE_DESKTOP;
 
@@ -65,6 +81,8 @@ export const SignalsView = ({ rows }: ISignalsViewProps) => {
         return { total, takeProfit, stopLoss };
     }, [rows]);
 
+    // A symbol of another dataset (or a stale link) falls back to every group
+    const filter = groups.some((group) => group.symbol === requested) ? requested : ALL;
     const visibleGroups = filter === ALL ? groups : groups.filter((group) => group.symbol === filter);
 
     const chipStyle = (active: boolean) =>
