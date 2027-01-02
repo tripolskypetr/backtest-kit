@@ -1956,6 +1956,39 @@ const TRACK_PENDING_EXTREMES_RANGE_FN = (
 };
 
 /**
+ * Reports the peaks / troughs recorded since the last span-end look (onHighestProfit /
+ * onMaxDrawdown, once each, with the recorded extreme) and clears the flags. Called at
+ * the span-end look, after the ping — and at every exit of the candle loop that pre-empts
+ * that look: a forced close inside the span, a deferred close / fill drain, the end of
+ * the window. On a 1m watch each of those candles had its own look and reported its
+ * event, so on a coarse watch the recorded extreme must still be reported before the
+ * position closes instead of being dropped with the loop's local flags. The close point
+ * itself is never an event (RECORD_CLOSE_EXCURSION_FN). A no-op when nothing is pending.
+ */
+const EMIT_PENDING_EXTREMES_FN = async (
+  self: ClientStrategy,
+  signal: ISignalRow,
+  extremes: TPendingExtremes
+): Promise<void> => {
+  if (extremes.peak) {
+    extremes.peak = false;
+    await self.params.onHighestProfit(
+      TO_PUBLIC_SIGNAL("pending", signal, signal._peak.price),
+      signal._peak.price,
+      signal._peak.timestamp
+    );
+  }
+  if (extremes.fall) {
+    extremes.fall = false;
+    await self.params.onMaxDrawdown(
+      TO_PUBLIC_SIGNAL("pending", signal, signal._fall.price),
+      signal._fall.price,
+      signal._fall.timestamp
+    );
+  }
+};
+
+/**
  * The light look at a strategy-event candle inside a span (see
  * FIND_PENDING_STRATEGY_EVENT_INDEX_FN): extremes, the breakeven check and the
  * partial profit / loss callbacks for the side the price is on, then the commit
@@ -2431,9 +2464,10 @@ const ARM_RETRY_OPEN_SIGNAL_FN = async (
  * Handles the TERMINAL open-gate rejection (verdict "rejected"/"deleted": the broker
  * threw OrderRejectedError — "no counterparty, retrying is pointless").
  *
- * Unlike the transient branch (STASH_RETRY_OPEN_SIGNAL_FN) the open is dropped for
- * good: no retry is armed, and an already-armed retry slot for this id is wiped so
- * the exhausted trade attempt does not resurrect on the next tick or after a restart.
+ * Unlike a transient refusal (the slot pre-armed by ARM_RETRY_OPEN_SIGNAL_FN simply
+ * stays armed for the next tick) the open is dropped for good: the armed retry slot
+ * for this id is wiped so the exhausted trade attempt does not resurrect on the next
+ * tick or after a restart.
  *
  * The snapshot is persisted UNCONDITIONALLY (not only when the slot was armed): the
  * callers consume the rejected id into _lastPendingId right before this call, and
@@ -7423,6 +7457,13 @@ const PROCESS_PENDING_SIGNAL_CANDLES_FN = async (
       );
     }
 
+    // A deferred close / fill drains on this candle and the loop returns before any look:
+    // report the extremes recorded since the last look first (a light look records them
+    // but does not report), as the 1m watch reported them at their own looks
+    if (userQueued) {
+      await EMIT_PENDING_EXTREMES_FN(self, signal, extremes);
+    }
+
     // КРИТИЧНО: Проверяем был ли сигнал закрыт пользователем через closePending()
     if (self._closedSignal) {
       const userCloseResult = await CLOSE_USER_PENDING_SIGNAL_IN_BACKTEST_FN(self, self._closedSignal, averagePrice, currentClock);
@@ -7507,6 +7548,10 @@ const PROCESS_PENDING_SIGNAL_CANDLES_FN = async (
     }
 
     if (shouldClose) {
+      // the forced close pre-empts the look of this span: report the extremes recorded on
+      // the skipped candles first (on a 1m watch they were reported at their own looks)
+      await EMIT_PENDING_EXTREMES_FN(self, signal, extremes);
+
       // КРИТИЧНО: используем точную цену уровня для закрытия (как в live mode):
       // liquidation закрывается по liquidationPrice — ценовой PnL ровно -100%
       // (с начислениями итог -100% + pnlDividends: дивиденды не часть маржи позиции)
@@ -7744,25 +7789,9 @@ const PROCESS_PENDING_SIGNAL_CANDLES_FN = async (
         }
       }
 
-      // Process queued commit events with candle timestamp
       // the extremes recorded since the previous look — on this candle or on the skipped ones —
       // are reported once, after the ping (the ping is where a parallel backtest hands off)
-      if (extremes.peak) {
-        extremes.peak = false;
-        await self.params.onHighestProfit(
-          TO_PUBLIC_SIGNAL("pending", signal, signal._peak.price),
-          signal._peak.price,
-          signal._peak.timestamp
-        );
-      }
-      if (extremes.fall) {
-        extremes.fall = false;
-        await self.params.onMaxDrawdown(
-          TO_PUBLIC_SIGNAL("pending", signal, signal._fall.price),
-          signal._fall.price,
-          signal._fall.timestamp
-        );
-      }
+      await EMIT_PENDING_EXTREMES_FN(self, signal, extremes);
     }
 
     await PROCESS_COMMIT_QUEUE_FN(self, averagePrice, currentClock);
@@ -7775,6 +7804,9 @@ const PROCESS_PENDING_SIGNAL_CANDLES_FN = async (
       const expired = currentClock - signal.pendingAt >= signal.minuteEstimatedTime * 60 * 1000;
       const frameOver = currentClock > frameEndTime;
       if (expired || frameOver) {
+        // a clock event inside a span got no look: the extremes recorded on the skipped
+        // candles are still pending here — report them before the close (no-op after a look)
+        await EMIT_PENDING_EXTREMES_FN(self, signal, extremes);
         // on the frame end no candle is left to retry a refusal on: the close is forced
         // (close attempts exhausted, the exit event) instead of breaking the run
         const clockResult = await CLOSE_PENDING_SIGNAL_IN_BACKTEST_FN(
@@ -7788,7 +7820,13 @@ const PROCESS_PENDING_SIGNAL_CANDLES_FN = async (
         if (clockResult) {
           return clockResult;
         }
-        // a refused expiry is retried on the next candle, like any refused close
+        // a refused expiry is retried on the next candle, like any refused close. Without a
+        // look on this candle (a clock event inside a span) its VWAP would be the one candle
+        // of the position the extremes never saw — on a 1m watch the refusal is observed like
+        // a live tick and the candle counts; an accepted close covers it by RECORD_CLOSE_EXCURSION_FN
+        if (!lookHere) {
+          TRACK_PENDING_EXTREMES_FN(self, signal, averagePrice, currentClock, extremes);
+        }
         if (evalIndex < i) {
           spanStart = evalIndex + 1;
           holdIndex = true;
@@ -7835,6 +7873,10 @@ const PROCESS_PENDING_SIGNAL_CANDLES_FN = async (
       );
     }
   }
+
+  // The window ended: whatever the loop recorded since its last look is reported before
+  // the position is handed back or expired, not dropped with the loop's local flags
+  await EMIT_PENDING_EXTREMES_FN(self, signal, extremes);
 
   // Loop exhausted without closing — check if we have enough data
   const lastCandles = candles.slice(-GLOBAL_CONFIG.CC_AVG_PRICE_CANDLES_COUNT);
@@ -8010,10 +8052,12 @@ export class ClientStrategy implements IStrategy {
    */
   _retryOpenSignal: ISignalRow | IScheduledSignalRow | null = null;
   /**
-   * Number of broker-gate rejections recorded for _retryOpenSignal's signalId. Incremented
-   * by STASH_RETRY_OPEN_SIGNAL_FN on every rejection of the same id; once it exceeds
-   * CC_ORDER_OPEN_RETRY_ATTEMPTS the row is dropped loudly and generation resumes.
-   * Reset on successful open or when a different signalId gets rejected.
+   * Number of open-gate attempts STARTED for _retryOpenSignal's signalId. PRE-ARMED by
+   * ARM_RETRY_OPEN_SIGNAL_FN before every gate call for the same id (a transient
+   * rejection leaves it as is: the start was already counted); once it exceeds
+   * CC_ORDER_OPEN_RETRY_ATTEMPTS at consumption in GET_SIGNAL_FN the row is dropped
+   * loudly and generation resumes. Reset on a successful open, on a terminal drop
+   * (DROP_RETRY_OPEN_SIGNAL_FN) and when a different signalId is armed.
    */
   _retryOpenCount = 0;
 
