@@ -2648,6 +2648,12 @@ const DRAIN_ADOPTED_SIGNAL_FN = async (
   if (!self._adoptedSignal) {
     return null;
   }
+  // Nothing new opens under a stop: stopStrategy voids the slot, this guard covers a
+  // drain racing with it — the DTO stays queued, like the createSignal DTO that
+  // GET_SIGNAL_FN leaves alone while stopped.
+  if (self._isStopped) {
+    return null;
+  }
   const dto = self._adoptedSignal;
   self._adoptedSignal = null;
   self._adoptedSignalQueuedAt = null;
@@ -3160,8 +3166,13 @@ const BREAKEVEN_FN = (
       const isPositiveTrailing = trailingStopLoss > breakevenPrice;
 
       if (isPositiveTrailing) {
-        // Trailing stop is already protecting profit - consider breakeven achieved
-        self.params.logger.debug("BREAKEVEN_FN: positive trailing stop already set, returning true", {
+        // The trailing stop already protects more than breakeven would: nothing to move.
+        // false, not "achieved" — a true here made the public breakeven() persist and
+        // queue a "breakeven" commit without any state change, and commitBreakeven had
+        // already told the broker to move the stop to the breakeven level, LOOSENING the
+        // tighter trailing stop on the exchange. getBreakeven keeps answering true: it is
+        // the query ("is breakeven reached"), this is the command.
+        self.params.logger.debug("BREAKEVEN_FN: positive trailing stop already set, nothing to move", {
           signalId: signal.id,
           position: signal.position,
           priceOpen: signal.priceOpen,
@@ -3169,7 +3180,7 @@ const BREAKEVEN_FN = (
           breakevenPrice,
           reason: "trailing SL already in profit zone (above entry)",
         });
-        return true;
+        return false;
       } else {
         // Trailing stop is negative (below entry)
         // Check if we can upgrade it to breakeven
@@ -3227,8 +3238,9 @@ const BREAKEVEN_FN = (
       const isPositiveTrailing = trailingStopLoss < breakevenPrice;
 
       if (isPositiveTrailing) {
-        // Trailing stop is already protecting profit - consider breakeven achieved
-        self.params.logger.debug("BREAKEVEN_FN: positive trailing stop already set, returning true", {
+        // The trailing stop already protects more than breakeven would: nothing to move
+        // (see the LONG branch above for why this is false and not "achieved")
+        self.params.logger.debug("BREAKEVEN_FN: positive trailing stop already set, nothing to move", {
           signalId: signal.id,
           position: signal.position,
           priceOpen: signal.priceOpen,
@@ -3236,7 +3248,7 @@ const BREAKEVEN_FN = (
           breakevenPrice,
           reason: "trailing SL already in profit zone (below entry)",
         });
-        return true;
+        return false;
       } else {
         // Trailing stop is negative (above entry)
         // Check if we can upgrade it to breakeven
@@ -6462,6 +6474,13 @@ const CLOSE_USER_PENDING_SIGNAL_IN_BACKTEST_FN = async (
   // "allow" | "force" — proceed with the teardown (see RESOLVE_CLOSE_GATE_FN)
 
   self._closedSignal = null;
+  // The head of backtest() re-seats a refused close in _pendingSignal so the loop keeps the
+  // position while it retries (see its retry branch): the accepted retry takes it out again,
+  // or the orchestrator goes on ticking a closed position and closes the same id a second
+  // time at the frame end ("closed", then time_expired).
+  if (self._pendingSignal?.id === closedSignal.id) {
+    self._pendingSignal = null;
+  }
 
   // Финальная точка экскурсии: deferred-закрытие идёт по VWAP свечи дренажа,
   // которую look позиции уже не увидит — см. RECORD_CLOSE_EXCURSION_FN
@@ -10386,14 +10405,21 @@ export class ClientStrategy implements IStrategy {
           signalId: closedSignal.id,
           attempt: this._retryCloseCount,
         });
-        // Restore _pendingSignal so the candle loop processes the position normally;
-        // _closedSignal is kept so the loop re-attempts the close on each candle
-        // (bounded by CC_ORDER_CLOSE_RETRY_ATTEMPTS; exhaustion force-closes there).
+        // Re-seat the position in _pendingSignal for the loop (its clock events and the
+        // frame-end replay see it; the accepted retry clears it again inside
+        // CLOSE_USER_PENDING_SIGNAL_IN_BACKTEST_FN); _closedSignal is kept so the loop
+        // re-attempts the close (bounded by CC_ORDER_CLOSE_RETRY_ATTEMPTS; exhaustion
+        // force-closes there).
         this._pendingSignal = closedSignal;
+        // The retry belongs to the NEXT candle, as for every refused close: the loop is
+        // handed the array from the candle after the refused one (the candles before it
+        // remain its VWAP buffer). A window with no candle after it evaluates nothing and
+        // is handed back "active"; the next window retries on its first candle.
+        const bufferCandlesCount = GLOBAL_CONFIG.CC_AVG_PRICE_CANDLES_COUNT - 1;
         return await PROCESS_PENDING_SIGNAL_CANDLES_FN(
           this,
           this._pendingSignal,
-          candles,
+          candles.slice(Math.max(0, firstIndex + 1 - bufferCandlesCount)),
           frameEndTime
         );
       }
@@ -10783,6 +10809,12 @@ export class ClientStrategy implements IStrategy {
     const droppedUserSignal = this._userSignal !== null;
     this._userSignal = null;
     this._userSignalQueuedAt = null;
+    // A queued adoption is the same intent — a NEW position for the engine (the
+    // adoptPendingSignal command itself is refused while stopped) — and is voided the
+    // same way: the drain at the head of the next tick must not open it under a stop.
+    const droppedAdoptedSignal = this._adoptedSignal !== null;
+    this._adoptedSignal = null;
+    this._adoptedSignalQueuedAt = null;
 
     // NOTE: _isStopped blocks NEW position opening, but deferred user commands
     // and broker-confirmed fills must still drain on subsequent ticks:
@@ -10815,9 +10847,9 @@ export class ClientStrategy implements IStrategy {
     this._scheduledSignal = null;
 
     if (!signalToCancel) {
-      // Persist the dropped createSignal DTO even when there is nothing to
-      // cancel — otherwise a crash after stop restores and opens it.
-      if (droppedUserSignal && !backtest) {
+      // Persist the dropped createSignal DTO / adoption even when there is nothing
+      // to cancel — otherwise a crash after stop restores and opens it.
+      if ((droppedUserSignal || droppedAdoptedSignal) && !backtest) {
         await PERSIST_STRATEGY_FN(this);
       }
       return;
@@ -11919,7 +11951,7 @@ export class ClientStrategy implements IStrategy {
       const trailingStopLoss = signal._trailingPriceStopLoss;
       if (signal.position === "long") {
         const isPositiveTrailing = trailingStopLoss > breakevenPrice;
-        if (isPositiveTrailing) return true; // already protecting profit
+        if (isPositiveTrailing) return false; // already protecting more than breakeven would: nothing to move (see BREAKEVEN_FN)
         const thresholdPrice = effectivePriceOpen * (1 + breakevenThresholdPercent / 100);
         const isThresholdReached = currentPrice >= thresholdPrice;
         if (!isThresholdReached || breakevenPrice <= trailingStopLoss) return false;
@@ -11927,7 +11959,7 @@ export class ClientStrategy implements IStrategy {
         return true;
       } else {
         const isPositiveTrailing = trailingStopLoss < breakevenPrice;
-        if (isPositiveTrailing) return true; // already protecting profit
+        if (isPositiveTrailing) return false; // already protecting more than breakeven would: nothing to move (see BREAKEVEN_FN)
         const thresholdPrice = effectivePriceOpen * (1 - breakevenThresholdPercent / 100);
         const isThresholdReached = currentPrice <= thresholdPrice;
         if (!isThresholdReached || breakevenPrice >= trailingStopLoss) return false;
