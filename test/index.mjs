@@ -78,6 +78,7 @@ import "./e2e/excursion_watch.test.mjs";
 import "./e2e/refuse_close_head.test.mjs";
 import "./e2e/stop_adopted.test.mjs";
 import "./e2e/breakeven_commit.test.mjs";
+import "./e2e/frame_end_deferred.test.mjs";
 import "./e2e/refuse_activate.test.mjs";
 import "./e2e/refuse_open.test.mjs";
 import "./e2e/window_stream.test.mjs";

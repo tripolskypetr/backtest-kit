@@ -6447,7 +6447,8 @@ const CLOSE_USER_PENDING_SIGNAL_IN_BACKTEST_FN = async (
   self: ClientStrategy,
   closedSignal: ISignalCloseRow,
   averagePrice: number,
-  closeTimestamp: number
+  closeTimestamp: number,
+  lastChance: boolean = false
 ): Promise<IStrategyTickResultClosed | null> => {
   const syncCloseAllowed = await CALL_ORDER_SYNC_CLOSE_FN(
     closeTimestamp,
@@ -6457,7 +6458,9 @@ const CLOSE_USER_PENDING_SIGNAL_IN_BACKTEST_FN = async (
     self
   );
 
-  const { verdict: closeVerdict, fatalError } = RESOLVE_CLOSE_GATE_FN(self, syncCloseAllowed, closedSignal, "closed");
+  // `lastChance`: no candle is left to retry a refusal on (the frame-end replay) — the
+  // close is forced, as the frame-end expiry of a position is (see RESOLVE_CLOSE_GATE_FN)
+  const { verdict: closeVerdict, fatalError } = RESOLVE_CLOSE_GATE_FN(self, syncCloseAllowed, closedSignal, "closed", lastChance);
   if (closeVerdict === "retry") {
     // Sync close rejected (e.g. broker rejected the order) — keep _closedSignal intact
     // and return null so the candle loop re-attempts on the next candle. Mirrors live
@@ -10256,10 +10259,49 @@ export class ClientStrategy implements IStrategy {
     // No candles = the frame is over (the orchestrator replays the frame end
     // for whatever is still open after its timeframe loop): a pending position
     // expires with the frame, a scheduled signal that never activated times
-    // out, both stamped with frameEndTime at the current average price.
+    // out, both stamped with frameEndTime at the current average price. The
+    // deferred commands still queued at that moment (a user close or cancel, a
+    // broker-confirmed fill asked at the last tick of the frame) drain here the
+    // way the head of a replay drains them on its first candle: live would drain
+    // them on the next tick, the frame has no next minute. hasPendingSignal /
+    // hasScheduledSignal count them as a signal, so the orchestrator replays the
+    // frame end for them too — without these drains the replay threw on a legal
+    // state and the run died with it.
     if (candles.length === 0) {
       const currentPrice = await this.params.exchange.getAveragePrice(symbol);
       await FEED_TIME_FN(this, frameEndTime);
+      if (this._cancelledSignal) {
+        const cancelledSignal = this._cancelledSignal;
+        this._cancelledSignal = null;
+        return await CANCEL_SCHEDULED_SIGNAL_IN_BACKTEST_FN(
+          this,
+          cancelledSignal,
+          currentPrice,
+          frameEndTime,
+          "user",
+          cancelledSignal.cancelId,
+          cancelledSignal.cancelNote
+        );
+      }
+      if (this._closedSignal) {
+        // no candle is left to retry a refusal on: the close is forced (the gate's last chance)
+        const closedSignal = this._closedSignal;
+        const closedResult = await CLOSE_USER_PENDING_SIGNAL_IN_BACKTEST_FN(this, closedSignal, currentPrice, frameEndTime, true);
+        if (!closedResult) {
+          throw new Error(`ClientStrategy backtest: the forced frame-end user close returned nothing (signalId=${closedSignal.id})`);
+        }
+        return closedResult;
+      }
+      if (this._takeProfitSignal) {
+        const filledSignal = this._takeProfitSignal;
+        this._takeProfitSignal = null;
+        return await CLOSE_PENDING_SIGNAL_AS_FILL_FN(this, filledSignal, "take_profit", frameEndTime);
+      }
+      if (this._stopLossSignal) {
+        const filledSignal = this._stopLossSignal;
+        this._stopLossSignal = null;
+        return await CLOSE_PENDING_SIGNAL_AS_FILL_FN(this, filledSignal, "stop_loss", frameEndTime);
+      }
       // A user activation still queued when the frame ends (asked at a look the frame left no
       // candle after): live opens it on the next tick. The frame has no next minute, so the
       // position opens at frameEndTime, at the current average price, and expires with the frame
