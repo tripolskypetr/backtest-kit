@@ -1530,6 +1530,14 @@ const GET_SIGNAL_FN = trycatch(
  * close-результат и нотификации несут финальную точку. Peak сохраняет свой
  * гейт «только реальный плюс» (pnl > 0). События onHighestProfit/onMaxDrawdown
  * при финальной дописи НЕ эмитятся — позиция закрывается этим же тиком.
+ *
+ * Вызывается во ВСЕХ путях закрытия позиции, а не только во фреймворковых
+ * TP/SL/liquidation/time_expired: deferred-закрытие пользователя (дренаж в
+ * tick(), в свечном цикле и в голове backtest()), брокерские филлы TP/SL
+ * (createTakeProfit/createStopLoss) и терминальный провал order-check — все они
+ * закрывают по цене, которую мониторинг того же тика уже не видит (VWAP тика
+ * дренажа, точный уровень TP/SL), иначе closed-результат нёс peakProfit ниже
+ * собственного pnl или maxDrawdown мельче собственного убытка.
  */
 const RECORD_CLOSE_EXCURSION_FN = (
   signal: ISignalRow,
@@ -5444,6 +5452,10 @@ const CLOSE_PENDING_SIGNAL_AS_CLOSED_FN = async (
 ): Promise<IStrategyTickResultClosed> => {
   const currentTime = self.params.execution.context.when.getTime();
 
+  // Финальная точка экскурсии: мониторинг этого тика уже не запускается, поэтому
+  // цена закрытия дописывается здесь — см. RECORD_CLOSE_EXCURSION_FN
+  RECORD_CLOSE_EXCURSION_FN(signal, currentPrice, currentTime);
+
   const publicSignal = TO_PUBLIC_SIGNAL("pending", signal, currentPrice);
 
   self.params.logger.info("ClientStrategy signal closed by pending-order ping (order no longer open on exchange)", {
@@ -6417,6 +6429,10 @@ const CLOSE_USER_PENDING_SIGNAL_IN_BACKTEST_FN = async (
 
   self._closedSignal = null;
 
+  // Финальная точка экскурсии: deferred-закрытие идёт по VWAP свечи дренажа,
+  // которую look позиции уже не увидит — см. RECORD_CLOSE_EXCURSION_FN
+  RECORD_CLOSE_EXCURSION_FN(closedSignal, averagePrice, closeTimestamp);
+
   const publicSignal = TO_PUBLIC_SIGNAL("pending", closedSignal, averagePrice);
 
   await CALL_COMMIT_FN(self, {
@@ -6535,6 +6551,10 @@ const CLOSE_PENDING_SIGNAL_AS_FILL_FN = async (
   const closePrice = closeReason === "take_profit"
     ? (filledSignal._trailingPriceTakeProfit ?? filledSignal.priceTakeProfit)
     : (filledSignal._trailingPriceStopLoss ?? filledSignal.priceStopLoss);
+
+  // Финальная точка экскурсии: филл по уровню TP/SL лежит за пределами VWAP-истории
+  // (peakProfit обязан дойти до цены TP, maxDrawdown — до цены SL) — см. RECORD_CLOSE_EXCURSION_FN
+  RECORD_CLOSE_EXCURSION_FN(filledSignal, closePrice, closeTimestamp);
 
   const publicSignal = TO_PUBLIC_SIGNAL("pending", filledSignal, closePrice);
 
@@ -9348,6 +9368,10 @@ export class ClientStrategy implements IStrategy {
         signalId: closedSignal.id,
       });
 
+      // Финальная точка экскурсии: deferred-закрытие идёт по VWAP тика дренажа,
+      // который мониторинг позиции уже не увидит — см. RECORD_CLOSE_EXCURSION_FN
+      RECORD_CLOSE_EXCURSION_FN(closedSignal, currentPrice, currentTime);
+
       // Emit commit with correct timestamp from tick context
       const publicSignal = TO_PUBLIC_SIGNAL("pending", closedSignal, currentPrice);
       await CALL_COMMIT_FN(this, {
@@ -10332,6 +10356,10 @@ export class ClientStrategy implements IStrategy {
       // "allow" | "force" — proceed with the drain teardown (see RESOLVE_CLOSE_GATE_FN)
 
       this._closedSignal = null; // Clear only after sync confirmed
+
+      // Финальная точка экскурсии: deferred-закрытие идёт по VWAP первой свечи окна,
+      // которую look позиции уже не увидит — см. RECORD_CLOSE_EXCURSION_FN
+      RECORD_CLOSE_EXCURSION_FN(closedSignal, currentPrice, closeTimestamp);
 
       // Emit commit with correct timestamp from backtest context
       const publicSignal = TO_PUBLIC_SIGNAL("pending", closedSignal, currentPrice);

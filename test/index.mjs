@@ -73,6 +73,7 @@ import "./e2e/ping_interval.test.mjs";
 import "./e2e/signal_interval.test.mjs";
 import "./e2e/watch_semantics.test.mjs";
 import "./e2e/refuse_close.test.mjs";
+import "./e2e/close_excursion.test.mjs";
 import "./e2e/refuse_activate.test.mjs";
 import "./e2e/refuse_open.test.mjs";
 import "./e2e/window_stream.test.mjs";
